@@ -1,0 +1,53 @@
+{
+  "name": "@devmoods/fetch",
+  "description": "JSON-friendly window.fetch",
+  "author": {
+    "name": "hanse",
+    "email": "hanse@koren.im"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/devmoods/fetch.git"
+  },
+  "version": "1.0.0",
+  "main": "dist/fetch.cjs.js",
+  "module": "dist/fetch.js",
+  "types": "dist/fetch.d.ts",
+  "license": "MIT",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "jest",
+    "tsc": "tsc --noEmit",
+    "build:types": "tsc --emitDeclarationOnly --project tsconfig.build.json",
+    "build:js": "NODE_ENV=production rollup -c",
+    "build": "npm run build:types && npm run build:js"
+  },
+  "devDependencies": {
+    "@babel/plugin-transform-runtime": "^7.9.0",
+    "@babel/preset-env": "^7.9.0",
+    "@babel/preset-typescript": "^7.9.0",
+    "@rollup/plugin-commonjs": "^11.0.2",
+    "@rollup/plugin-node-resolve": "^7.1.1",
+    "@types/jest": "^25.1.4",
+    "@types/nanoid": "^2.1.0",
+    "fetch-mock": "^9.3.1",
+    "isomorphic-fetch": "^2.2.1",
+    "jest": "^25.2.3",
+    "prettier": "^2.0.2",
+    "rollup": "^2.2.0",
+    "rollup-plugin-babel": "^4.4.0",
+    "rollup-plugin-terser": "^5.3.0",
+    "typescript": "^3.8.3"
+  },
+  "prettier": {
+    "singleQuote": true,
+    "arrowParens": "avoid",
+    "trailingComma": "es5"
+  },
+  "dependencies": {
+    "nanoid": "^3.0.0"
+  }
+}

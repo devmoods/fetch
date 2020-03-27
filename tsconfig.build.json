@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig",
+  "exclude": ["node_modules", "dist", "src/**/*.spec.tsx", "src/**/*.spec.ts"]
+}
