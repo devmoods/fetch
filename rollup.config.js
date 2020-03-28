@@ -20,6 +20,7 @@ export default {
     babel({
       extensions,
       include: ['src/**/*'],
+      runtimeHelpers: true,
     }),
     isProduction && terser(),
   ],
