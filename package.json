@@ -23,7 +23,8 @@
     "tsc": "tsc --noEmit",
     "build:types": "tsc --emitDeclarationOnly --project tsconfig.build.json",
     "build:js": "NODE_ENV=production rollup -c",
-    "build": "npm run build:types && npm run build:js"
+    "build": "npm run build:types && npm run build:js",
+    "prepublishOnly": "yarn build"
   },
   "devDependencies": {
     "@babel/plugin-transform-runtime": "^7.9.0",
