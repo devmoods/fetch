@@ -1,10 +1,5 @@
-name: Test
-
-on:
-  push:
-    branches:
-      - master
-
+name: CI
+on: [push]
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -19,8 +14,27 @@ jobs:
         uses: actions/setup-node@v1
         with:
           node-version: ${{ matrix.node-version }}
-      - run: yarn install
+
+      - name: Cached node_modules
+        uses: actions/cache@v1
+        with:
+          path: node_modules
+          key: nodeModules-${{ hashFiles('**/yarn.lock') }}
+          restore-keys: |
+            nodeModules-
+
+      - run: yarn install --frozen-lockfile
+        env:
+          CI: true
+
       - run: yarn tsc
-      - run: yarn test
+        env:
+          CI: true
+
+      - run: yarn test --ci --coverage --maxWorkers=2
+        env:
+          CI: true
+
+      - run: yarn build
         env:
           CI: true
