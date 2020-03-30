@@ -1,5 +1,7 @@
 import { nanoid } from 'nanoid';
 
+type RetryOn = (error: Error) => Promise<boolean> | boolean;
+
 /**
  * Options
  */
@@ -15,7 +17,7 @@ export type RequestOptions = RequestInit & {
    * Function to determine wheter a request should
    * be retried given an `Error` object.
    */
-  retryOn?: (error: Error) => Promise<boolean> | boolean;
+  retryOn?: RetryOn;
 };
 
 /**
@@ -33,8 +35,8 @@ interface HttpResponse<T> extends Response {
  * or logging.
  */
 type FetchInterceptor = {
-  request?: (request: Request) => Promise<void>;
-  response?: (response: Response) => Promise<void>;
+  request?: (request: Request) => Promise<void> | void;
+  response?: (response: Response) => Promise<void> | void;
 };
 
 /**
@@ -51,6 +53,15 @@ type FetchClientOptions = {
   getRootUrl?: (input: string) => Promise<string> | string;
 } & RequestOptions;
 
+const _defaultRetryOn: RetryOn = createRetryOn({
+  max: 5,
+  isRetriable: error =>
+    error instanceof HttpError
+      ? error.response.status === 503
+      : error instanceof TimeoutError,
+  getDelay: n => 500 * n,
+});
+
 /**
  * Create a wrapper around `window.fetch()` with some
  * nice additions such as timeouts, automatic retrying and
@@ -59,16 +70,10 @@ type FetchClientOptions = {
 export function createFetch({
   getRootUrl = () => '',
   timeout: defaultTimeout = 0,
-  retryOn: defaultRetryOn = error => {
-    if (error instanceof HttpError) {
-      return error.response.status === 503;
-    }
-
-    return error instanceof TimeoutError;
-  },
-  headers: defaultHeaders,
+  retryOn: defaultRetryOn = _defaultRetryOn,
+  headers: defaultHeaders = {},
   ...defaultOptions
-}: FetchClientOptions) {
+}: FetchClientOptions = {}) {
   const interceptors: FetchInterceptor[] = [];
 
   async function fetchJson<T>(
@@ -80,6 +85,7 @@ export function createFetch({
     const createRequest = async () => {
       const headers = {
         'X-Request-ID': nanoid(),
+        Accept: 'application/json',
         ...defaultHeaders,
         ...options.headers,
       };
@@ -168,6 +174,29 @@ export class TimeoutError extends Error {
   }
 }
 
+type RetryOnOptions = {
+  max: number;
+  isRetriable: (error: Error) => boolean;
+  getDelay: (attempts: number) => number;
+};
+
+export function createRetryOn({
+  max,
+  isRetriable,
+  getDelay,
+}: RetryOnOptions): RetryOn {
+  let attempts = 0;
+  return async function retryOn(error) {
+    attempts++;
+    const shouldRetry = isRetriable(error) && attempts < max;
+    if (!shouldRetry) {
+      return false;
+    }
+    await delay(getDelay(attempts));
+    return true;
+  };
+}
+
 export function timeout(ms = 1000) {
   let timeoutId: any;
   return {
@@ -182,6 +211,10 @@ export function timeout(ms = 1000) {
       clearTimeout(timeoutId);
     },
   };
+}
+
+function delay(ms: number) {
+  return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 function retry<T>(
