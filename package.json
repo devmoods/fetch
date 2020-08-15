@@ -19,11 +19,12 @@
     "README.md"
   ],
   "scripts": {
-    "test": "jest",
+    "clean": "rm -rf dist",
+    "test": "NODE_ENV=test jest",
     "tsc": "tsc --noEmit",
     "build:types": "tsc --emitDeclarationOnly --project tsconfig.build.json",
     "build:js": "NODE_ENV=production rollup -c",
-    "build": "npm run build:types && npm run build:js",
+    "build": "yarn clean && yarn build:types && yarn build:js",
     "prepublishOnly": "yarn build"
   },
   "devDependencies": {
