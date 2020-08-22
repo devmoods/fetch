@@ -2,6 +2,10 @@
 
 > JSON-friendly wrapper around the [Fetch API](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API)
 
+```bash
+npm install @devmoods/fetch
+```
+
 ## Features
 
 - Assume JSON responses and always make it available as `response.jsonData` - no need to call `response.json()`.
@@ -91,6 +95,30 @@ function App() {
     </>
   );
 }
+```
+
+### Advanced Retries
+
+```ts
+import {
+  createFetch,
+  createRetryOn,
+  TimeoutError,
+  HttpError,
+} from '@devmoods/fetch';
+
+const fetch = createFetch({
+  getRootUrl: () => 'http://localhost:3000/api',
+  timeout: 20000,
+  retryOn: createRetryOn({
+    max: 5,
+    isRetriable: error =>
+      error instanceof HttpError
+        ? error.response.status === 503
+        : error instanceof TimeoutError,
+    getDelay: n => 500 * n,
+  }),
+});
 ```
 
 ## License
