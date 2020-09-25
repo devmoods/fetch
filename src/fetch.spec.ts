@@ -1,14 +1,17 @@
 import 'isomorphic-fetch';
+
 import fetchMock from 'fetch-mock';
+
 import { createFetch } from './fetch';
 
 const fetch = createFetch({
   getRootUrl: () => '',
+  retryOn: () => false,
 });
 
 beforeEach(() => fetchMock.reset());
 
-it('should parse JSON', async () => {
+test('should parse JSON', async () => {
   fetchMock.getOnce('/api', {
     status: 200,
     body: { message: 'Hello World' },
@@ -18,7 +21,7 @@ it('should parse JSON', async () => {
   expect(response.jsonData).toEqual({ message: 'Hello World' });
 });
 
-it('should parse JSON for error responses', () => {
+test('should parse JSON for error responses', () => {
   fetchMock.getOnce('/api', {
     status: 401,
     body: { message: 'You must login' },
@@ -29,3 +32,35 @@ it('should parse JSON for error responses', () => {
     expect(error.response.jsonData).toEqual({ message: 'You must login' });
   });
 });
+
+test('retry on 503', async () => {
+  const fetch = createFetch({
+    getRootUrl: () => '',
+  });
+
+  mockDifferentResponses('/api', [503, 503, 503, 200]);
+
+  const response = await fetch('/api');
+  expect(response.status).toEqual(200);
+});
+
+test('disable retry on 503', async () => {
+  const fetch = createFetch({
+    getRootUrl: () => '',
+  });
+
+  mockDifferentResponses('/api', [503, 503, 503, 200]);
+
+  return fetch('/api', { retryOn: () => false }).then(null, error => {
+    expect(error.response.status).toEqual(503);
+  });
+});
+
+function mockDifferentResponses(url: string, statusCodes: number[]) {
+  let callCount = 0;
+  return fetchMock.get(url, () => {
+    const result = statusCodes[callCount % statusCodes.length];
+    callCount++;
+    return result;
+  });
+}
