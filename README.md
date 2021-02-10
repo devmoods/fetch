@@ -1,6 +1,6 @@
 # @devmoods/fetch
 
-> JSON-friendly wrapper around the [Fetch API](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API)
+> JSON-friendly wrapper around the Fetch API [Fetch API](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API) with timeouts and automatic retries 
 
 ```bash
 npm install @devmoods/fetch

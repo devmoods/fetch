@@ -1,6 +1,6 @@
 {
   "name": "@devmoods/fetch",
-  "description": "JSON-friendly window.fetch",
+  "description": "JSON-friendly wrapper around the Fetch API with timeouts and automatic retries",
   "author": {
     "name": "hanse",
     "email": "hanse@koren.im"
@@ -22,6 +22,7 @@
     "test": "NODE_ENV=test jest --maxWorkers=2",
     "build:js": "NODE_ENV=production rollup -c",
     "build": "rm -rf dist && NODE_ENV=production rollup -c",
+    "measure": "bundlesize",
     "prepublishOnly": "yarn build"
   },
   "dependencies": {

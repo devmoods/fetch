@@ -27,10 +27,6 @@ jobs:
         env:
           CI: true
 
-      - run: yarn tsc
-        env:
-          CI: true
-
       - run: yarn test --ci --coverage --maxWorkers=2
         env:
           CI: true
@@ -39,6 +35,6 @@ jobs:
         env:
           CI: true
 
-      - run: yarn bundlesize
+      - run: yarn measure
         env:
           CI: true
