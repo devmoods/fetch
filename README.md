@@ -1,6 +1,6 @@
 # @devmoods/fetch
 
-> JSON-friendly wrapper around the Fetch API [Fetch API](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API) with timeouts and automatic retries 
+> JSON-friendly wrapper around the Fetch API [Fetch API](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API) with timeouts and automatic retries
 
 ```bash
 npm install @devmoods/fetch
@@ -110,14 +110,15 @@ import {
 const fetch = createFetch({
   getRootUrl: () => 'http://localhost:3000/api',
   timeout: 20000,
-  retryOn: createRetryOn({
-    max: 5,
-    isRetriable: error =>
-      error instanceof HttpError
-        ? error.response.status === 503
-        : error instanceof TimeoutError,
-    getDelay: n => 500 * n,
-  }),
+  retryOn: () =>
+    createRetryOn({
+      max: 5,
+      isRetriable: error =>
+        error instanceof HttpError
+          ? error.response.status === 503
+          : error instanceof TimeoutError,
+      getDelay: n => 500 * n,
+    }),
 });
 ```
 

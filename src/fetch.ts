@@ -56,6 +56,11 @@ interface FetchClientOptions extends Omit<RequestOptions, 'retryOn'> {
    * Factory for RetryOn function
    */
   retryOn?: () => RetryOn;
+
+  /**
+   * Default `X-Request-ID`
+   */
+  requestIdHeaderName?: string;
 }
 
 const _defaultRetryOn = () =>
@@ -78,6 +83,7 @@ export function createFetch({
   timeout: defaultTimeout = 0,
   retryOn: defaultRetryOn = _defaultRetryOn,
   headers: defaultHeaders = {},
+  requestIdHeaderName = 'X-Request-ID',
   ...defaultOptions
 }: FetchClientOptions = {}) {
   const interceptors: FetchInterceptor[] = [];
@@ -90,7 +96,7 @@ export function createFetch({
 
     const createRequest = async () => {
       const headers = {
-        'X-Request-ID': nanoid(),
+        [requestIdHeaderName]: nanoid(),
         Accept: 'application/json',
         ...defaultHeaders,
         ...options.headers,

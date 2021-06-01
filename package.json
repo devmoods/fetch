@@ -26,22 +26,22 @@
     "prepublishOnly": "yarn build"
   },
   "dependencies": {
-    "nanoid": "^3.1.20"
+    "nanoid": "^3.1.23"
   },
   "devDependencies": {
-    "@types/jest": "^26.0.20",
-    "@types/nanoid": "^2.1.0",
+    "@types/jest": "^26.0.23",
+    "@types/nanoid": "^3.0.0",
     "bundlesize": "^0.18.1",
-    "esbuild": "^0.8.43",
+    "esbuild": "^0.12.5",
     "fetch-mock": "^9.11.0",
     "isomorphic-fetch": "^3.0.0",
-    "jest": "^26.6.3",
-    "prettier": "^2.2.1",
-    "rollup": "^2.38.5",
-    "rollup-plugin-dts": "^2.0.1",
-    "rollup-plugin-esbuild": "^2.6.1",
-    "ts-jest": "^26.5.1",
-    "typescript": "^4.1.4"
+    "jest": "^27.0.3",
+    "prettier": "^2.3.0",
+    "rollup": "^2.50.5",
+    "rollup-plugin-dts": "^3.0.2",
+    "rollup-plugin-esbuild": "^4.2.3",
+    "ts-jest": "^27.0.2",
+    "typescript": "^4.3.2"
   },
   "prettier": {
     "singleQuote": true,
