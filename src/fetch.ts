@@ -5,7 +5,7 @@ type RetryOn = (error: Error) => Promise<boolean> | boolean;
 /**
  * Options
  */
-export type RequestOptions = RequestInit & {
+export interface RequestOptions extends RequestInit {
   /**
    * Number of ms to wait before throwing a `TimeoutError`
    *
@@ -18,7 +18,7 @@ export type RequestOptions = RequestInit & {
    * be retried given an `Error` object.
    */
   retryOn?: RetryOn;
-};
+}
 
 /**
  * Response object with additional properties
@@ -34,10 +34,10 @@ interface HttpResponse<T> extends Response {
  * Typical use cases is to add `Authorization` header
  * or logging.
  */
-type FetchInterceptor = {
+interface FetchInterceptor {
   request?: (request: Request) => Promise<void> | void;
   response?: (response: Response) => Promise<void> | void;
-};
+}
 
 /**
  * Options to pass to `createFetch`.
@@ -46,21 +46,27 @@ type FetchInterceptor = {
  * on a per-request basis by the the options
  * given to `fetch`.
  */
-type FetchClientOptions = {
+interface FetchClientOptions extends Omit<RequestOptions, 'retryOn'> {
   /**
    * Get the rootUrl for each request.
    */
   getRootUrl?: (input: string) => Promise<string> | string;
-} & RequestOptions;
 
-const _defaultRetryOn: RetryOn = createRetryOn({
-  max: 5,
-  isRetriable: error =>
-    error instanceof HttpError
-      ? error.response.status === 503
-      : error instanceof TimeoutError,
-  getDelay: n => 500 * n,
-});
+  /**
+   * Factory for RetryOn function
+   */
+  retryOn?: () => RetryOn;
+}
+
+const _defaultRetryOn = () =>
+  createRetryOn({
+    max: 5,
+    isRetriable: error =>
+      error instanceof HttpError
+        ? error.response.status === 503
+        : error instanceof TimeoutError,
+    getDelay: n => 500 * n,
+  });
 
 /**
  * Create a wrapper around `window.fetch()` with some
@@ -102,6 +108,8 @@ export function createFetch({
 
     const request = await createRequest();
 
+    const retryOn = options.retryOn || defaultRetryOn();
+
     return retry(async () => {
       const timeoutMs = options.timeout ?? defaultTimeout ?? 0;
 
@@ -140,7 +148,7 @@ export function createFetch({
       }
 
       return response;
-    }, options.retryOn || defaultRetryOn);
+    }, retryOn);
   }
 
   fetchJson.intercept = (interceptor: FetchInterceptor) => {
@@ -174,11 +182,11 @@ export class TimeoutError extends Error {
   }
 }
 
-type RetryOnOptions = {
+interface RetryOnOptions {
   max: number;
   isRetriable: (error: Error) => boolean;
   getDelay: (attempts: number) => number;
-};
+}
 
 export function createRetryOn({
   max,

@@ -1,12 +1,12 @@
 import 'isomorphic-fetch';
 
-import fetchMock from 'fetch-mock';
+import { createFetch, createRetryOn } from './fetch';
 
-import { createFetch } from './fetch';
+import fetchMock from 'fetch-mock';
 
 const fetch = createFetch({
   getRootUrl: () => '',
-  retryOn: () => false,
+  retryOn: () => () => false,
 });
 
 beforeEach(() => fetchMock.reset());
@@ -36,11 +36,23 @@ test('should parse JSON for error responses', () => {
 test('retry on 503', async () => {
   const fetch = createFetch({
     getRootUrl: () => '',
+    retryOn: () =>
+      createRetryOn({
+        max: 5,
+        isRetriable: () => true,
+        getDelay: n => 2 * n,
+      }),
   });
 
   mockDifferentResponses('/api', [503, 503, 503, 200]);
 
-  const response = await fetch('/api');
+  let response = await fetch('/api');
+  expect(response.status).toEqual(200);
+
+  response = await fetch('/api');
+  expect(response.status).toEqual(200);
+
+  response = await fetch('/api');
   expect(response.status).toEqual(200);
 });
 
