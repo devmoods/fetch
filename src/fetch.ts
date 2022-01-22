@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid';
 
-type RetryOn = (error: Error) => Promise<boolean> | boolean;
+export type RetryOn = (error: Error) => Promise<boolean> | boolean;
 
 /**
  * Options
@@ -23,7 +23,7 @@ export interface RequestOptions extends RequestInit {
 /**
  * Response object with additional properties
  */
-interface HttpResponse<T> extends Response {
+export interface HttpResponse<T> extends Response {
   jsonData?: T;
 }
 
@@ -34,7 +34,7 @@ interface HttpResponse<T> extends Response {
  * Typical use cases is to add `Authorization` header
  * or logging.
  */
-interface FetchInterceptor {
+export interface FetchInterceptor {
   request?: (request: Request) => Promise<void> | void;
   response?: (response: Response) => Promise<void> | void;
 }
@@ -46,7 +46,7 @@ interface FetchInterceptor {
  * on a per-request basis by the the options
  * given to `fetch`.
  */
-interface FetchClientOptions extends Omit<RequestOptions, 'retryOn'> {
+export interface FetchClientOptions extends Omit<RequestOptions, 'retryOn'> {
   /**
    * Get the rootUrl for each request.
    */
@@ -188,7 +188,7 @@ export class TimeoutError extends Error {
   }
 }
 
-interface RetryOnOptions {
+export interface RetryOnOptions {
   max: number;
   isRetriable: (error: Error) => boolean;
   getDelay: (attempts: number) => number;
@@ -239,7 +239,7 @@ function retry<T>(
     try {
       return await fn(...args);
     } catch (error) {
-      if (await shouldRetry(error)) {
+      if (await shouldRetry(error as any)) {
         return execute();
       }
 
