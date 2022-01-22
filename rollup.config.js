@@ -1,6 +1,5 @@
 import dts from 'rollup-plugin-dts';
 import esbuild from 'rollup-plugin-esbuild';
-
 import pkg from './package.json';
 
 export default [
