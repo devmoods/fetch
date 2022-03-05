@@ -1,5 +1,6 @@
 import 'isomorphic-fetch';
 
+import { beforeEach, expect, test } from 'vitest';
 import { createFetch, createRetryOn } from './fetch';
 
 import fetchMock from 'fetch-mock';
@@ -9,7 +10,9 @@ const fetch = createFetch({
   retryOn: () => () => false,
 });
 
-beforeEach(() => fetchMock.reset());
+beforeEach(() => {
+  fetchMock.reset();
+});
 
 test('should parse JSON', async () => {
   fetchMock.getOnce('/api', {
