@@ -28,6 +28,20 @@ test('snakeToCamelCase', () => {
       },
     },
   });
+
+  const resultArray = snakeToCamelCase([input]);
+  expect(resultArray).toEqual([
+    {
+      a: {
+        aA: {
+          bB: 1,
+          c: [{ c0A: 'hello' }],
+          d: date,
+          e: regexp,
+        },
+      },
+    },
+  ]);
 });
 
 test('camelToSnakeCase', () => {

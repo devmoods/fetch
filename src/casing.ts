@@ -3,7 +3,7 @@
  */
 export function snakeToCamelCase<T extends object>(
   value: T
-): ObjectSnakeToCamelCase<T> {
+): SnakeToCamelCase<T> {
   return transformKeys(value, x => {
     const camelized = x.replace(/[\-_\s]+(.)?/g, (_, c) => c.toUpperCase());
     return camelized.charAt(0).toLowerCase() + camelized.slice(1);
@@ -15,7 +15,7 @@ export function snakeToCamelCase<T extends object>(
  */
 export function camelToSnakeCase<T extends object>(
   value: T
-): ObjectCamelToSnakeCase<T> {
+): CamelToSnakeCase<T> {
   return transformKeys(value, x =>
     x
       .split(/(?=[A-Z])/)
@@ -47,72 +47,66 @@ function transformKeys<T>(value: T, fn: (value: string) => string): any {
   }, {});
 }
 
-export type SnakeToCamelCase<S extends string | number | symbol> =
-  S extends `${infer T}_${infer U}`
-    ? `${T}${Capitalize<SnakeToCamelCase<U>>}`
-    : S;
+type _SnakeToCamelCase<S extends string> = S extends `${infer T}_${infer U}`
+  ? `${T}${Capitalize<_SnakeToCamelCase<U>>}`
+  : S;
 
-export type ObjectSnakeToCamelCase<T extends object | undefined | null> =
-  T extends undefined
-    ? undefined
-    : T extends null
-    ? null
-    : T extends Date
-    ? Date
-    : T extends RegExp
-    ? RegExp
-    : T extends [...infer U]
-    ? U extends object
-      ? [...U] // TODO: [...ObjectSnakeToCamelCase<U>]
-      : [...U]
-    : T extends Array<infer U>
-    ? U extends object
-      ? Array<ObjectSnakeToCamelCase<U>>
-      : Array<U>
-    : {
-        [K in keyof T as SnakeToCamelCase<K>]: T[K] extends [...infer U]
-          ? U extends object
-            ? [...ObjectSnakeToCamelCase<U>]
-            : [...U]
-          : T[K] extends Array<infer U> | undefined | null
-          ? U extends object
-            ? Array<ObjectSnakeToCamelCase<U>>
-            : Array<U>
-          : T[K] extends object
-          ? ObjectSnakeToCamelCase<T[K]>
-          : T[K];
-      };
+export type SnakeToCamelCase<T> = T extends
+  | boolean
+  | number
+  | null
+  | undefined
+  | Date
+  | RegExp
+  ? T
+  : T extends [infer A, infer B]
+  ? [SnakeToCamelCase<A>, SnakeToCamelCase<B>]
+  : T extends [infer A, infer B, infer C]
+  ? [SnakeToCamelCase<A>, SnakeToCamelCase<B>, SnakeToCamelCase<C>]
+  : T extends [infer A, infer B, infer C, infer D]
+  ? [
+      SnakeToCamelCase<A>,
+      SnakeToCamelCase<B>,
+      SnakeToCamelCase<C>,
+      SnakeToCamelCase<D>
+    ]
+  : T extends Array<infer U>
+  ? Array<SnakeToCamelCase<U>>
+  : T extends Record<string, any>
+  ? {
+      [K in keyof T as _SnakeToCamelCase<K & string>]: SnakeToCamelCase<T[K]>;
+    }
+  : T;
 
-export type CamelToSnakeCase<S extends string | number | symbol> =
-  S extends `${infer T}${infer U}`
-    ? `${T extends Capitalize<T>
-        ? '_'
-        : ''}${Lowercase<T>}${CamelToSnakeCase<U>}`
-    : S;
+type _CamelToSnakeCase<S extends string> = S extends `${infer T}${infer U}`
+  ? `${T extends Capitalize<T>
+      ? '_'
+      : ''}${Lowercase<T>}${_CamelToSnakeCase<U>}`
+  : S;
 
-export type ObjectCamelToSnakeCase<T extends object | undefined | null> =
-  T extends undefined
-    ? undefined
-    : T extends null
-    ? null
-    : T extends Date
-    ? Date
-    : T extends RegExp
-    ? RegExp
-    : T extends Array<infer U>
-    ? U extends object
-      ? ObjectSnakeToCamelCase<U>[]
-      : U[]
-    : {
-        [K in keyof T as SnakeToCamelCase<K>]: T[K] extends [...infer U]
-          ? U extends object
-            ? [...ObjectCamelToSnakeCase<U>]
-            : [...U]
-          : T[K] extends Array<infer U> | undefined | null
-          ? U extends object
-            ? ObjectCamelToSnakeCase<U>[]
-            : U[]
-          : T[K] extends object | undefined | null
-          ? ObjectCamelToSnakeCase<T[K]>
-          : T[K];
-      };
+export type CamelToSnakeCase<T> = T extends
+  | boolean
+  | number
+  | null
+  | undefined
+  | Date
+  | RegExp
+  ? T
+  : T extends [infer A, infer B]
+  ? [CamelToSnakeCase<A>, CamelToSnakeCase<B>]
+  : T extends [infer A, infer B, infer C]
+  ? [CamelToSnakeCase<A>, CamelToSnakeCase<B>, CamelToSnakeCase<C>]
+  : T extends [infer A, infer B, infer C, infer D]
+  ? [
+      CamelToSnakeCase<A>,
+      CamelToSnakeCase<B>,
+      CamelToSnakeCase<C>,
+      CamelToSnakeCase<D>
+    ]
+  : T extends Array<infer U>
+  ? Array<CamelToSnakeCase<U>>
+  : T extends Record<string, any>
+  ? {
+      [K in keyof T as _CamelToSnakeCase<K & string>]: CamelToSnakeCase<T[K]>;
+    }
+  : T;
