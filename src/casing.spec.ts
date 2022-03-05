@@ -48,7 +48,7 @@ test('camelToSnakeCase', () => {
   expect(result).toEqual({
     a: {
       a_a: {
-        b_bb: 1,
+        b_b: 1,
         c: date,
         c_c: [{ a_a: 'hello' }],
         d: regexp,
@@ -60,18 +60,10 @@ test('camelToSnakeCase', () => {
 test('tuples', () => {
   interface Dto {
     tuple_identifier: [number, string, number];
-    nested: {
-      a: [string, { foo_bar: string }][];
-      test_bar: [1, 2];
-    };
   }
 
   const input: Dto = {
     tuple_identifier: [1, '1', 1],
-    nested: {
-      a: [['1', { foo_bar: 's' }]],
-      test_bar: [1, 2],
-    },
   };
 
   // Should have type {tupleIdentifier: [number, string, number]}
