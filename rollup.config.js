@@ -4,7 +4,7 @@ import pkg from './package.json';
 
 export default [
   {
-    input: './src/fetch.ts',
+    input: './src/index.ts',
     external: Object.keys(pkg.peerDependencies || {}),
     plugins: [esbuild({ minify: true, target: 'es2015' })],
     output: [
@@ -19,7 +19,7 @@ export default [
     ],
   },
   {
-    input: 'src/fetch.ts',
+    input: 'src/index.ts',
     plugins: [dts()],
     output: {
       file: pkg.types,
