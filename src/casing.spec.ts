@@ -1,4 +1,9 @@
-import { camelToSnakeCase, snakeToCamelCase } from './casing';
+import {
+  CamelToSnakeCase,
+  SnakeToCamelCase,
+  camelToSnakeCase,
+  snakeToCamelCase,
+} from './casing';
 import { expect, test } from 'vitest';
 
 const date = new Date();
@@ -16,9 +21,9 @@ test('snakeToCamelCase', () => {
     },
   };
 
-  const result = snakeToCamelCase(input);
+  const actual = snakeToCamelCase(input);
 
-  expect(result).toEqual({
+  const expected: SnakeToCamelCase<typeof input> = {
     a: {
       aA: {
         bB: 1,
@@ -27,10 +32,13 @@ test('snakeToCamelCase', () => {
         e: regexp,
       },
     },
-  });
+  };
 
-  const resultArray = snakeToCamelCase([input]);
-  expect(resultArray).toEqual([
+  expect(actual).toEqual(expected);
+
+  const actualArray = snakeToCamelCase([input]);
+
+  const expectedArray: SnakeToCamelCase<typeof input[]> = [
     {
       a: {
         aA: {
@@ -41,7 +49,9 @@ test('snakeToCamelCase', () => {
         },
       },
     },
-  ]);
+  ];
+
+  expect(actualArray).toEqual(expectedArray);
 });
 
 test('camelToSnakeCase', () => {
@@ -57,9 +67,9 @@ test('camelToSnakeCase', () => {
     },
   };
 
-  const result = camelToSnakeCase(input);
+  const actual = camelToSnakeCase(input);
 
-  expect(result).toEqual({
+  const expected: CamelToSnakeCase<typeof input> = {
     a: {
       a_a: {
         b_b: 1,
@@ -68,7 +78,9 @@ test('camelToSnakeCase', () => {
         d: regexp,
       },
     },
-  });
+  };
+
+  expect(actual).toEqual(expected);
 });
 
 test('tuples', () => {
@@ -81,6 +93,13 @@ test('tuples', () => {
   };
 
   // Should have type {tupleIdentifier: [number, string, number]}
-  const result = snakeToCamelCase(input);
-  expect(result).toEqual({ tupleIdentifier: [1, '1', 1] });
+  const actual = snakeToCamelCase(input);
+
+  const expected: SnakeToCamelCase<typeof input> = {
+    tupleIdentifier: [1, '1', 1],
+  };
+
+  const identifier: [number, string, number] = actual.tupleIdentifier;
+
+  expect(identifier).toEqual(expected.tupleIdentifier);
 });
