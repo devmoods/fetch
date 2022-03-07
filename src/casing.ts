@@ -30,8 +30,10 @@ export function camelToSnakeCase<T extends object>(
 function transformKeys<T>(value: T, fn: (value: string) => string): any {
   if (
     value == null ||
+    typeof value === 'boolean' ||
     typeof value === 'number' ||
     typeof value === 'string' ||
+    typeof value === 'symbol' ||
     value instanceof Date ||
     value instanceof RegExp
   ) {

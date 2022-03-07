@@ -19,6 +19,8 @@ test('snakeToCamelCase', () => {
         e: regexp,
         f: null,
         g: undefined,
+        h: true,
+        i: false,
       },
     },
   };
@@ -34,6 +36,8 @@ test('snakeToCamelCase', () => {
         e: regexp,
         f: null,
         g: undefined,
+        h: true,
+        i: false,
       },
     },
   };
@@ -52,6 +56,8 @@ test('snakeToCamelCase', () => {
           e: regexp,
           f: null,
           g: undefined,
+          h: true,
+          i: false,
         },
       },
     },
