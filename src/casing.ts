@@ -29,6 +29,7 @@ export function camelToSnakeCase<T extends object>(
  */
 function transformKeys<T>(value: T, fn: (value: string) => string): any {
   if (
+    value == null ||
     typeof value === 'number' ||
     typeof value === 'string' ||
     value instanceof Date ||

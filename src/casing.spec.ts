@@ -17,6 +17,8 @@ test('snakeToCamelCase', () => {
         c: [{ c_0_a: 'hello' }],
         d: date,
         e: regexp,
+        f: null,
+        g: undefined,
       },
     },
   };
@@ -30,6 +32,8 @@ test('snakeToCamelCase', () => {
         c: [{ c0A: 'hello' }],
         d: date,
         e: regexp,
+        f: null,
+        g: undefined,
       },
     },
   };
@@ -46,6 +50,8 @@ test('snakeToCamelCase', () => {
           c: [{ c0A: 'hello' }],
           d: date,
           e: regexp,
+          f: null,
+          g: undefined,
         },
       },
     },
