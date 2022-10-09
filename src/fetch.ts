@@ -1,5 +1,3 @@
-import { nanoid } from 'nanoid';
-
 export type RetryOn = (error: Error) => Promise<boolean> | boolean;
 
 /**
@@ -78,7 +76,9 @@ const _defaultRetryOn = () =>
     getDelay: n => 500 * n,
   });
 
-const _defaultGetRequestId = () => nanoid();
+const _defaultGetRequestId = () => {
+  return globalThis.crypto.randomUUID();
+};
 
 /**
  * Create a wrapper around `window.fetch()` with some

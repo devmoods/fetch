@@ -5,9 +5,12 @@ import { createFetch, createRetryOn } from './fetch';
 
 import fetchMock from 'fetch-mock';
 
+const getRequestId = () => 'test';
+
 const fetch = createFetch({
   getRootUrl: () => '',
   retryOn: () => () => false,
+  getRequestId,
 });
 
 beforeEach(() => {
@@ -45,6 +48,7 @@ test('retry on 503', async () => {
         isRetriable: () => true,
         getDelay: n => 2 * n,
       }),
+    getRequestId,
   });
 
   mockDifferentResponses('/api', [503, 503, 503, 200]);
@@ -62,6 +66,7 @@ test('retry on 503', async () => {
 test('disable retry on 503', async () => {
   const fetch = createFetch({
     getRootUrl: () => '',
+    getRequestId,
   });
 
   mockDifferentResponses('/api', [503, 503, 503, 200]);
