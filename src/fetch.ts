@@ -61,6 +61,11 @@ export interface FetchClientOptions extends Omit<RequestOptions, 'retryOn'> {
    * Default `X-Request-ID`
    */
   requestIdHeaderName?: string;
+
+  /**
+   * Function used to retrieve a unique request id
+   */
+  getRequestId?: () => string;
 }
 
 const _defaultRetryOn = () =>
@@ -73,6 +78,8 @@ const _defaultRetryOn = () =>
     getDelay: n => 500 * n,
   });
 
+const _defaultGetRequestId = () => nanoid();
+
 /**
  * Create a wrapper around `window.fetch()` with some
  * nice additions such as timeouts, automatic retrying and
@@ -84,6 +91,7 @@ export function createFetch({
   retryOn: defaultRetryOn = _defaultRetryOn,
   headers: defaultHeaders = {},
   requestIdHeaderName = 'X-Request-ID',
+  getRequestId = _defaultGetRequestId,
   ...defaultOptions
 }: FetchClientOptions = {}) {
   const interceptors: FetchInterceptor[] = [];
@@ -96,7 +104,7 @@ export function createFetch({
 
     const createRequest = async () => {
       const headers = {
-        [requestIdHeaderName]: nanoid(),
+        [requestIdHeaderName]: getRequestId(),
         Accept: 'application/json',
         ...defaultHeaders,
         ...options.headers,
