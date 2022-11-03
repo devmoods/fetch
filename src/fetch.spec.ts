@@ -5,10 +5,17 @@ import { createFetch, createRetryOn } from './fetch';
 
 import fetchMock from 'fetch-mock';
 
+Object.assign(fetchMock.config, {
+  Headers: global.Headers,
+  Request: global.Request,
+  Response: global.Response,
+  fetch: global.fetch,
+});
+
 const getRequestId = () => 'test';
 
 const fetch = createFetch({
-  getRootUrl: () => '',
+  getRootUrl: () => 'http://localhost',
   retryOn: () => () => false,
   getRequestId,
 });
@@ -18,7 +25,7 @@ beforeEach(() => {
 });
 
 test('should parse JSON', async () => {
-  fetchMock.getOnce('/api', {
+  fetchMock.getOnce('http://localhost/api', {
     status: 200,
     body: { message: 'Hello World' },
   });
@@ -28,7 +35,7 @@ test('should parse JSON', async () => {
 });
 
 test('should parse JSON for error responses', () => {
-  fetchMock.getOnce('/api', {
+  fetchMock.getOnce('http://localhost/api', {
     status: 401,
     body: { message: 'You must login' },
   });
@@ -41,7 +48,7 @@ test('should parse JSON for error responses', () => {
 
 test('retry on 503', async () => {
   const fetch = createFetch({
-    getRootUrl: () => '',
+    getRootUrl: () => 'http://localhost',
     retryOn: () =>
       createRetryOn({
         max: 5,
@@ -65,7 +72,7 @@ test('retry on 503', async () => {
 
 test('disable retry on 503', async () => {
   const fetch = createFetch({
-    getRootUrl: () => '',
+    getRootUrl: () => 'http://localhost',
     getRequestId,
   });
 
@@ -78,7 +85,7 @@ test('disable retry on 503', async () => {
 
 function mockDifferentResponses(url: string, statusCodes: number[]) {
   let callCount = 0;
-  return fetchMock.get(url, () => {
+  return fetchMock.get(`http://localhost${url}`, () => {
     const result = statusCodes[callCount % statusCodes.length];
     callCount++;
     return result;
