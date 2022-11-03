@@ -46,7 +46,7 @@
   "bundlesize": [
     {
       "path": "./dist/fetch.js",
-      "maxSize": "1.5 kB"
+      "maxSize": "1.6 kB"
     }
   ]
 }
