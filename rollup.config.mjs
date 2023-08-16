@@ -1,6 +1,8 @@
 import dts from 'rollup-plugin-dts';
 import esbuild from 'rollup-plugin-esbuild';
-import pkg from './package.json' assert { type: 'json' };
+import * as fs from 'fs/promises';
+
+const pkg = JSON.parse(await fs.readFile('./package.json', 'utf-8'));
 
 export default [
   {
