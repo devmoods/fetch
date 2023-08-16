@@ -239,15 +239,15 @@ export function delay(ms: number) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-function retry<T>(
+export function retry<T>(
   fn: (...args: any[]) => Promise<T>,
   shouldRetry: (error: Error) => Promise<boolean> | boolean
 ) {
   const execute: typeof fn = async (...args) => {
     try {
       return await fn(...args);
-    } catch (error) {
-      if (await shouldRetry(error as any)) {
+    } catch (error: any) {
+      if (await shouldRetry(error)) {
         return execute();
       }
 
