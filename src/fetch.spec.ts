@@ -1,7 +1,7 @@
 import 'isomorphic-fetch';
 
 import { beforeEach, expect, test } from 'vitest';
-import { createFetch, createRetryOn } from './fetch';
+import { createFetch, createRetryOn, retry } from './fetch';
 
 import fetchMock from 'fetch-mock';
 
@@ -91,3 +91,15 @@ function mockDifferentResponses(url: string, statusCodes: number[]) {
     return result;
   });
 }
+
+test('retry()', async () => {
+  let i = 0;
+
+  await retry(async () => {
+    if (i++ < 5) {
+      throw new Error();
+    }
+  });
+
+  expect(i).toEqual(6);
+});

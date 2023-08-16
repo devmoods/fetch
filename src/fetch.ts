@@ -241,7 +241,7 @@ export function delay(ms: number) {
 
 export function retry<T>(
   fn: (...args: any[]) => Promise<T>,
-  shouldRetry: (error: Error) => Promise<boolean> | boolean
+  shouldRetry: (error: Error) => Promise<boolean> | boolean = () => true
 ) {
   const execute: typeof fn = async (...args) => {
     try {
