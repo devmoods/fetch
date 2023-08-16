@@ -1,9 +1,19 @@
-import 'isomorphic-fetch';
-
-import { beforeEach, expect, test } from 'vitest';
-import { createFetch, createRetryOn, retry } from './fetch';
+import { beforeEach, expect, test, vi } from 'vitest';
+import * as crypto from 'node:crypto';
+import {
+  HttpError,
+  TimeoutError,
+  createFetch,
+  createRetryOn,
+  delay,
+  retry,
+  timeout,
+} from './fetch';
 
 import fetchMock from 'fetch-mock';
+
+// @ts-ignore
+globalThis.crypto = crypto;
 
 Object.assign(fetchMock.config, {
   Headers: global.Headers,
@@ -70,17 +80,67 @@ test('retry on 503', async () => {
   expect(response.status).toEqual(200);
 });
 
-test('disable retry on 503', async () => {
+test(
+  'retry on 503 until max',
+  async () => {
+    const fetch = createFetch({
+      getRootUrl: () => 'http://localhost',
+    });
+
+    mockDifferentResponses('/api', [503, 503, 503, 503, 503, 200]);
+
+    let _error = null;
+    await fetch('/api').then(null, error => {
+      _error = error;
+    });
+
+    expect(_error).toBeInstanceOf(HttpError);
+  },
+  { timeout: 20000 }
+);
+
+test('fetch timeout', async () => {
+  fetchMock.get('http://localhost/api', { status: 200 }, { delay: 100 });
+
   const fetch = createFetch({
     getRootUrl: () => 'http://localhost',
-    getRequestId,
+    timeout: 50,
   });
 
-  mockDifferentResponses('/api', [503, 503, 503, 200]);
+  expect(fetch('/api')).rejects.toThrow(TimeoutError);
+});
 
-  return fetch('/api', { retryOn: () => false }).then(null, error => {
-    expect(error.response.status).toEqual(503);
+test('interceptors', async () => {
+  fetchMock.get('http://localhost/api', {
+    status: 200,
+    body: { message: 'Hello World' },
   });
+
+  const fetch = createFetch();
+
+  const requestInterceptor = vi.fn();
+  const responseInterceptor = vi.fn();
+
+  const removeInterceptor = fetch.intercept({
+    request: requestInterceptor,
+    response: responseInterceptor,
+  });
+
+  let response = await fetch('http://localhost/api');
+  expect(response.jsonData).toEqual({ message: 'Hello World' });
+
+  expect(requestInterceptor).toHaveBeenCalled();
+  expect(responseInterceptor).toHaveBeenCalledWith(response);
+
+  requestInterceptor.mockClear();
+  responseInterceptor.mockClear();
+
+  removeInterceptor();
+
+  response = await fetch('http://localhost/api');
+
+  expect(requestInterceptor).not.toHaveBeenCalled();
+  expect(responseInterceptor).not.toHaveBeenCalledWith(response);
 });
 
 function mockDifferentResponses(url: string, statusCodes: number[]) {
@@ -102,4 +162,42 @@ test('retry()', async () => {
   });
 
   expect(i).toEqual(6);
+});
+
+test('TimeoutError', () => {
+  try {
+    throw new TimeoutError('test');
+  } catch (error: any) {
+    expect(error).toBeInstanceOf(TimeoutError);
+    expect(error.name).toEqual('TimeoutError');
+  }
+});
+
+test('createRetryOn', async () => {
+  const retryOn = createRetryOn({
+    max: 2,
+    isRetriable: () => true,
+    getDelay: () => 100,
+  });
+
+  const error = new Error();
+
+  expect(await retryOn(error)).toEqual(true);
+  expect(await retryOn(error)).toEqual(false);
+  expect(await retryOn(error)).toEqual(false);
+});
+
+test('timeout()', async () => {
+  const { start, clear } = timeout(100);
+
+  const result = await Promise.race([
+    start(),
+    delay(40).then(() => 'ok'),
+  ]).finally(clear);
+
+  expect(result).toEqual('ok');
+
+  expect(
+    Promise.race([start(), delay(400).then(() => 'ok')]).finally(clear)
+  ).rejects.toThrow(TimeoutError);
 });

@@ -31,7 +31,6 @@
     "bundlesize": "^0.18.1",
     "esbuild": "^0.19.2",
     "fetch-mock": "^9.11.0",
-    "isomorphic-fetch": "^3.0.0",
     "prettier": "^3.0.2",
     "rollup": "^3.28.0",
     "rollup-plugin-dts": "^5.3.1",

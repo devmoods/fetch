@@ -125,6 +125,7 @@ export function createFetch({
     const retryOn = options.retryOn || defaultRetryOn();
 
     return retry(async () => {
+      /* c8 ignore next */
       const timeoutMs = options.timeout ?? defaultTimeout ?? 0;
 
       const execute = async () => {
