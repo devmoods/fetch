@@ -236,10 +236,24 @@ export function timeout(ms = 1000) {
   };
 }
 
+/**
+ * Reject a promise after a given number of milliseconds.
+ */
+export function withTimeout<T>(promise: Promise<T>, ms: number) {
+  const { start, clear } = timeout(ms);
+  return Promise.race([start(), promise]).finally(clear);
+}
+
+/**
+ * Sleep for a given number of milliseconds.
+ */
 export function delay(ms: number) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+/**
+ * Retry the given function until `shouldRetry` returns false.
+ */
 export function retry<T>(
   fn: (...args: any[]) => Promise<T>,
   shouldRetry: (error: Error) => Promise<boolean> | boolean = () => true

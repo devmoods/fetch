@@ -8,6 +8,7 @@ import {
   delay,
   retry,
   timeout,
+  withTimeout,
 } from './fetch';
 
 import fetchMock from 'fetch-mock';
@@ -200,4 +201,9 @@ test('timeout()', async () => {
   expect(
     Promise.race([start(), delay(400).then(() => 'ok')]).finally(clear)
   ).rejects.toThrow(TimeoutError);
+});
+
+test('withTimeout', () => {
+  expect(withTimeout(delay(200), 100)).rejects.toThrow(TimeoutError);
+  expect(withTimeout(delay(200), 300)).resolves.toEqual(undefined);
 });
