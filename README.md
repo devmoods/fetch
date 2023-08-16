@@ -8,26 +8,24 @@ npm install @devmoods/fetch
 
 ## Features
 
-- Assume JSON responses and always make it available as `response.jsonData` - no need to call `response.json()`.
-- Create clients with pre-configured options and root URLs.
+- Assume JSON responses and always make it available as `response.jsonData` - no need to `await response.json()`
+- Create `fetch` instances with pre-configured options and root URLs.
 - Throw a `HttpError` when `status < 200` or `status >= 400` (containing `error.response`)
 - Timeouts
-- Automatic Retrying with configurable behaviour
+- Automatic retries with configurable behaviour
 - Request and Response interceptors
-- Attach `X-Request-ID` to all requests. Retried requests have the same ID.
+- Attach `X-Request-ID` to all requests. Retried requests have the same ID
 
 ## Examples
 
 ### Setup a `fetch` instance
-
-Typically you create a new file inside your project called `fetch.ts` that exports the `fetch` created by `createFetch`.
 
 ```typescript
 import { createFetch, TimeoutError } from '@devmoods/fetch';
 
 const fetch = createFetch({
   getRootUrl: () => 'http://localhost:3000/api',
-  timeout: 20000,
+  timeout: 1000,
   retryOn: error => error instanceof TimeoutError,
 });
 
@@ -44,12 +42,14 @@ async function main() {
   const response = await fetch('/users/1', { signal: controller.signal });
   console.log(response.jsonData);
 
-  fetch('/users', {
+  type User = Record<string, any>;
+
+  await fetch<User[]>('/users', {
     timeout: 5000,
     credentials: 'include',
   });
 
-  fetch('/users', {
+  await fetch<User[]>('/users', {
     retryOn: error =>
       error instanceof TimeoutError || error.response.status === 503,
   });
@@ -97,7 +97,9 @@ function App() {
 }
 ```
 
-### Advanced Retries
+### Advanced `RetryOn` creator
+
+Use the exported `createRetryOn` to create functions you can pass to `retryOn`. This utility makes it easy to limit amount of attempts, determine what errors to retry and setting a backoff strategy (e.g. linear or exponential).
 
 ```ts
 import {
