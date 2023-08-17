@@ -1,3 +1,5 @@
+import 'isomorphic-fetch';
+
 import fetchMock from 'fetch-mock';
 import * as crypto from 'node:crypto';
 import { beforeEach, expect, test, vi } from 'vitest';

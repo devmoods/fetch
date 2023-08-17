@@ -19,7 +19,7 @@ npm install @devmoods/fetch
 
 ## Examples
 
-### Setup a `fetch` instance
+### Setup a configured `fetch` instance
 
 ```typescript
 import { createFetch, TimeoutError } from '@devmoods/fetch';
@@ -27,7 +27,7 @@ import { createFetch, TimeoutError } from '@devmoods/fetch';
 const fetch = createFetch({
   getRootUrl: () => 'http://localhost:3000/api',
   timeout: 1000,
-  retryOn: error => error instanceof TimeoutError,
+  retryOn: () => error => error instanceof TimeoutError,
 });
 
 fetch.intercept({
@@ -36,7 +36,7 @@ fetch.intercept({
 });
 ```
 
-### Basic Usage
+### Basic usage
 
 ```typescript
 type User = Record<string, any>;

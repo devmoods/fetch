@@ -1,3 +1,5 @@
+import 'isomorphic-fetch';
+
 import * as crypto from 'node:crypto';
 import { test } from 'vitest';
 
