@@ -1,5 +1,7 @@
-import { beforeEach, expect, test, vi } from 'vitest';
+import fetchMock from 'fetch-mock';
 import * as crypto from 'node:crypto';
+import { beforeEach, expect, test, vi } from 'vitest';
+
 import {
   HttpError,
   TimeoutError,
@@ -10,8 +12,6 @@ import {
   timeout,
   withTimeout,
 } from './fetch';
-
-import fetchMock from 'fetch-mock';
 
 // @ts-ignore
 globalThis.crypto = crypto;

@@ -71,7 +71,7 @@ export type SnakeToCamelCase<T> = T extends
       SnakeToCamelCase<A>,
       SnakeToCamelCase<B>,
       SnakeToCamelCase<C>,
-      SnakeToCamelCase<D>
+      SnakeToCamelCase<D>,
     ]
   : T extends Array<infer U>
   ? Array<SnakeToCamelCase<U>>
@@ -104,7 +104,7 @@ export type CamelToSnakeCase<T> = T extends
       CamelToSnakeCase<A>,
       CamelToSnakeCase<B>,
       CamelToSnakeCase<C>,
-      CamelToSnakeCase<D>
+      CamelToSnakeCase<D>,
     ]
   : T extends Array<infer U>
   ? Array<CamelToSnakeCase<U>>

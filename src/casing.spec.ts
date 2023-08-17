@@ -1,10 +1,11 @@
+import { expect, test } from 'vitest';
+
 import {
   CamelToSnakeCase,
   SnakeToCamelCase,
   camelToSnakeCase,
   snakeToCamelCase,
 } from './casing';
-import { expect, test } from 'vitest';
 
 const date = new Date();
 const regexp = new RegExp(/\d+/g);
@@ -46,7 +47,7 @@ test('snakeToCamelCase', () => {
 
   const actualArray = snakeToCamelCase([input]);
 
-  const expectedArray: SnakeToCamelCase<typeof input[]> = [
+  const expectedArray: SnakeToCamelCase<(typeof input)[]> = [
     {
       a: {
         aA: {
