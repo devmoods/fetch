@@ -10,6 +10,7 @@ npm install @devmoods/fetch
 
 - Assume JSON responses and always make it available as `response.jsonData` - no need to `await response.json()`
 - Create `fetch` instances with pre-configured options and root URLs.
+- Type argument `fetch<T>` to specify response types (no validation, so use wisely)
 - Throw a `HttpError` when `status < 200` or `status >= 400` (containing `error.response`)
 - Timeouts
 - Automatic retries with configurable behaviour
@@ -38,63 +39,16 @@ fetch.intercept({
 ### Basic Usage
 
 ```typescript
-async function main() {
-  const response = await fetch('/users/1', { signal: controller.signal });
-  console.log(response.jsonData);
+type User = Record<string, any>;
 
-  type User = Record<string, any>;
+const response = await fetch<User>('/users/1');
+console.log(response.jsonData);
 
-  await fetch<User[]>('/users', {
-    timeout: 5000,
-    credentials: 'include',
-  });
-
-  await fetch<User[]>('/users', {
-    retryOn: error =>
-      error instanceof TimeoutError || error.response.status === 503,
-  });
-}
-```
-
-### [AbortController](https://developer.mozilla.org/en-US/docs/Web/API/AbortController)
-
-```typescript
-const controller = new AbortController();
-
-fetch('/users', {
-  signal: controller.signal,
-}).then(response => console.log(response.jsonData));
-
-const button = document.createElement('button');
-button.addEventListener('click', () => controller.abort());
-button.innerHTML = 'Abort';
-document.body.appendChild(button);
-```
-
-### React
-
-```jsx
-import useAbortablePromise from 'use-abortable-promise';
-import { createFetch } from '@devmoods/fetch';
-
-const fetch = createFetch({
-  getRootUrl: () => 'https://localhost:3000',
-  timeout: 10000,
+await fetch<User[]>('/users', {
+  timeout: 5000,
+  credentials: 'include',
+  retryOn: () = false
 });
-
-function App() {
-  const [{ data, loading, error }, abort] = useAbortablePromise(
-    async signal => fetch('/users', { signal }),
-    []
-  );
-
-  return (
-    <>
-      <pre>{JSON.stringify({ data, loading, error }, null, 2)}</pre>
-      <button onClick={abort}>Abort</button>
-    </>
-  );
-}
 ```
 
 ### Advanced `RetryOn` creator
