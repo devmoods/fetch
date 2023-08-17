@@ -21,20 +21,22 @@
   "scripts": {
     "test": "vitest",
     "build:js": "NODE_ENV=production rollup -c",
-    "build": "rm -rf dist && NODE_ENV=production rollup -c",
+    "build": "rm -rf dist && NODE_ENV=production rollup -c && ./postbuild.sh",
     "measure": "bundlesize",
     "prepublishOnly": "pnpm run build"
   },
-  "dependencies": {},
   "devDependencies": {
+    "@types/node": "^20.5.0",
     "@vitest/coverage-v8": "^0.34.1",
     "bundlesize": "^0.18.1",
     "esbuild": "^0.19.2",
     "fetch-mock": "^9.11.0",
+    "isomorphic-fetch": "^3.0.0",
     "prettier": "^3.0.2",
     "rollup": "^3.28.0",
     "rollup-plugin-dts": "^5.3.1",
     "rollup-plugin-esbuild": "^5.0.0",
+    "ts-node": "^10.9.1",
     "typescript": "^5.1.6",
     "vitest": "^0.34.1"
   },

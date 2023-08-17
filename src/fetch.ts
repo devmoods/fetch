@@ -34,7 +34,7 @@ export interface HttpResponse<T> extends Response {
  */
 export interface FetchInterceptor {
   request?: (request: Request) => Promise<void> | void;
-  response?: (response: Response) => Promise<void> | void;
+  response?: (response: HttpResponse<unknown>) => Promise<void> | void;
 }
 
 /**
