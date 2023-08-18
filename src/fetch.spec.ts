@@ -15,8 +15,10 @@ import {
   withTimeout,
 } from './fetch';
 
-// @ts-ignore
-globalThis.crypto = crypto;
+if (!globalThis.crypto) {
+  // @ts-ignore
+  globalThis.crypto = crypto;
+}
 
 Object.assign(fetchMock.config, {
   Headers: global.Headers,

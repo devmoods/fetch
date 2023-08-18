@@ -6,8 +6,10 @@ import { test } from 'vitest';
 import { camelToSnakeCase, snakeToCamelCase } from '../src/casing';
 import { createFetch, createRetryOn } from '../src/fetch';
 
-// @ts-ignore
-global.crypto = crypto;
+if (!globalThis.crypto) {
+  // @ts-ignore
+  global.crypto = crypto;
+}
 
 test('example', async () => {
   // All the options are optional, so this also works:
