@@ -155,8 +155,7 @@ export function createFetch({
           return fetch(request);
         }
 
-        const { start, clear } = timeout(timeoutMs);
-        return Promise.race([start(), fetch(request)]).finally(clear);
+        return withTimeout(fetch(request), timeoutMs);
       };
 
       const response: HttpResponse<T> = await execute();

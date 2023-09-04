@@ -119,14 +119,15 @@ test(
 );
 
 test('fetch timeout', async () => {
-  fetchMock.get('http://localhost/api', { status: 200 }, { delay: 100 });
+  fetchMock.get('http://localhost/api', { status: 200 }, { delay: 20 });
 
   const fetch = createFetch({
     getRootUrl: () => 'http://localhost',
-    timeout: 50,
+    timeout: 10,
+    retryOn: () => () => false,
   });
 
-  expect(fetch('/api')).rejects.toThrow(TimeoutError);
+  await expect(fetch('/api')).rejects.toThrow('Timeout');
 });
 
 test('interceptors', async () => {
@@ -216,12 +217,12 @@ test('timeout()', async () => {
 
   expect(result).toEqual('ok');
 
-  expect(
+  await expect(
     Promise.race([start(), delay(400).then(() => 'ok')]).finally(clear)
   ).rejects.toThrow(TimeoutError);
 });
 
-test('withTimeout', () => {
-  expect(withTimeout(delay(200), 100)).rejects.toThrow(TimeoutError);
-  expect(withTimeout(delay(200), 300)).resolves.toEqual(undefined);
+test('withTimeout', async () => {
+  await expect(withTimeout(delay(200), 100)).rejects.toThrow(TimeoutError);
+  await expect(withTimeout(delay(200), 300)).resolves.toEqual(undefined);
 });
