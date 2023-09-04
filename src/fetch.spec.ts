@@ -53,6 +53,16 @@ test('should parse JSON', async () => {
   );
 });
 
+test('no json', async () => {
+  fetchMock.getOnce('http://localhost/api', {
+    status: 200,
+    body: { message: 'Hello World' },
+  });
+
+  const fetch = createFetch({ json: false });
+  const response = await fetch('http://localhost/api');
+});
+
 test('should parse JSON for error responses', () => {
   fetchMock.getOnce('http://localhost/api', {
     status: 401,

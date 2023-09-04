@@ -64,6 +64,11 @@ export interface FetchClientOptions extends Omit<RequestOptions, 'retryOn'> {
    * Function used to retrieve a unique request id
    */
   getRequestId?: () => string;
+
+  /**
+   * Add JSON headers and parse responses automatically.
+   */
+  json?: boolean;
 }
 
 const _defaultRetryOn = () =>
@@ -92,6 +97,7 @@ export function createFetch({
   headers: defaultHeaders = {},
   requestIdHeaderName = 'X-Request-ID',
   getRequestId = _defaultGetRequestId,
+  json: useJson = true,
   ...defaultOptions
 }: FetchClientOptions = {}) {
   const interceptors: FetchInterceptor[] = [];
@@ -103,9 +109,19 @@ export function createFetch({
     const rootUrl = await getRootUrl(url);
 
     const createRequest = async () => {
-      const headers = {
+      const baseHeaders = {
         [requestIdHeaderName]: getRequestId(),
-        Accept: 'application/json',
+      };
+
+      if (useJson) {
+        baseHeaders['Accept'] = 'application/json';
+        if (options.method !== 'GET') {
+          baseHeaders['Content-Type'] = 'application/json';
+        }
+      }
+
+      const headers = {
+        ...baseHeaders,
         ...defaultHeaders,
         ...options.headers,
       };
@@ -145,13 +161,15 @@ export function createFetch({
 
       const response: HttpResponse<T> = await execute();
 
-      const jsonData = await response
-        .clone()
-        .json()
-        .then(
-          (json: T) => json,
-          () => undefined
-        );
+      const jsonData = useJson
+        ? await response
+            .clone()
+            .json()
+            .then(
+              (json: T) => json,
+              () => undefined
+            )
+        : undefined;
 
       response.jsonData = jsonData;
 
