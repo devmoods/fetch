@@ -47,6 +47,10 @@ test('should parse JSON', async () => {
 
   const response = await fetch('/api');
   expect(response.jsonData).toEqual({ message: 'Hello World' });
+
+  await expect(response.text()).resolves.toEqual(
+    JSON.stringify({ message: 'Hello World' })
+  );
 });
 
 test('should parse JSON for error responses', () => {

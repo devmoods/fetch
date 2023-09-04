@@ -145,10 +145,13 @@ export function createFetch({
 
       const response: HttpResponse<T> = await execute();
 
-      const jsonData = await response.json().then(
-        (json: T) => json,
-        () => undefined
-      );
+      const jsonData = await response
+        .clone()
+        .json()
+        .then(
+          (json: T) => json,
+          () => undefined
+        );
 
       response.jsonData = jsonData;
 
