@@ -115,22 +115,22 @@ export function createFetch({
     const rootUrl = await getRootUrl(url);
 
     const createRequest = async () => {
-      const baseHeaders = {
-        [requestIdHeaderName]: getRequestId(),
-      };
+      const headers = new Headers();
+      headers.set(requestIdHeaderName, getRequestId());
 
       if (useJson) {
-        baseHeaders['Accept'] = 'application/json';
+        headers.set('Accept', 'application/json');
         if (options.method !== 'GET' && typeof options.body === 'string') {
-          baseHeaders['Content-Type'] = 'application/json';
+          headers.set('Content-Type', 'application/json');
         }
       }
 
-      const headers = {
-        ...baseHeaders,
+      for (const [key, value] of Object.entries({
         ...defaultHeaders,
         ...options.headers,
-      };
+      })) {
+        headers.set(key, value);
+      }
 
       const request = new Request(`${rootUrl}${url}`, {
         credentials: 'include',

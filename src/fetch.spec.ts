@@ -124,12 +124,13 @@ test('FormData', async () => {
     fetch('/uploads', {
       method: 'POST',
       body: JSON.stringify({ key: 123 }),
+      headers: new Headers({ 'Content-type': 'application/json' }),
     }).then(r => r.status)
   ).resolves.toEqual(200);
 
   expect(onRequestHeaders).toHaveBeenCalledWith(
     expect.objectContaining({
-      'content-type': expect.stringMatching('application/json'),
+      'content-type': 'application/json',
     })
   );
 });
