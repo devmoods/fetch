@@ -110,6 +110,20 @@ test('FormData', async () => {
     fetch('/uploads', {
       method: 'POST',
       body: JSON.stringify({ key: 123 }),
+      json: false,
+    }).then(r => r.status)
+  ).resolves.toEqual(200);
+
+  expect(onRequestHeaders).toHaveBeenCalledWith(
+    expect.objectContaining({
+      'content-type': expect.stringMatching('text/plain;charset=UTF-8'),
+    })
+  );
+
+  await expect(
+    fetch('/uploads', {
+      method: 'POST',
+      body: JSON.stringify({ key: 123 }),
     }).then(r => r.status)
   ).resolves.toEqual(200);
 

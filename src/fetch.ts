@@ -16,6 +16,11 @@ export interface RequestOptions extends RequestInit {
    * be retried given an `Error` object.
    */
   retryOn?: RetryOn;
+
+  /**
+   * Set json headers, on by default.
+   */
+  json?: boolean;
 }
 
 /**
@@ -97,7 +102,7 @@ export function createFetch({
   headers: defaultHeaders = {},
   requestIdHeaderName = 'X-Request-ID',
   getRequestId = _defaultGetRequestId,
-  json: useJson = true,
+  json: defaultUseJson = true,
   ...defaultOptions
 }: FetchClientOptions = {}) {
   const interceptors: FetchInterceptor[] = [];
@@ -106,6 +111,7 @@ export function createFetch({
     url: string,
     options: RequestOptions = {}
   ): Promise<HttpResponse<T>> {
+    const useJson = options.json ?? defaultUseJson;
     const rootUrl = await getRootUrl(url);
 
     const createRequest = async () => {
