@@ -1,8 +1,7 @@
-import 'isomorphic-fetch';
-
-import fetchMock from 'fetch-mock';
 import * as crypto from 'node:crypto';
-import { beforeEach, expect, test, vi } from 'vitest';
+import EventEmitter from 'node:events';
+import { IncomingMessage, createServer } from 'node:http';
+import { expect, test, vi } from 'vitest';
 
 import {
   HttpError,
@@ -20,29 +19,51 @@ if (!globalThis.crypto) {
   globalThis.crypto = crypto;
 }
 
-Object.assign(fetchMock.config, {
-  Headers: global.Headers,
-  Request: global.Request,
-  Response: global.Response,
-  fetch: global.fetch,
-});
+const getRequestId = () => crypto.randomUUID();
 
-const getRequestId = () => 'test';
+type MockEndpoint<TResponse, TRequestBody> = (
+  req: IncomingMessage,
+  body: TRequestBody
+) => Promise<[number, TResponse]> | [number, TResponse];
 
-const fetch = createFetch({
-  getRootUrl: () => 'http://localhost',
-  retryOn: () => () => false,
-  getRequestId,
-});
+async function createMockEndpoint<TResponse, TRequestBody>(
+  endpoint: MockEndpoint<TResponse, TRequestBody>
+) {
+  const server = createServer((req, res) => {
+    const chunks: any[] = [];
+    req.on('data', chunk => chunks.push(chunk));
+    req.on('end', async () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf-8') || '{}');
+      const [statusCode, response] = await endpoint(req, body);
+      res.writeHead(statusCode, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(response));
+    });
+  });
 
-beforeEach(() => {
-  fetchMock.reset();
+  server.listen(0);
+  await EventEmitter.once(server, 'listening');
+  const { port } = server.address() as any;
+
+  return { getRootUrl: () => `http://localhost:${port}`, server };
+}
+
+test('construct createFetch', async () => {
+  const fetch = createFetch();
+  expect(fetch).toBeDefined();
+
+  await expect(fetch('http://localhost:3000')).rejects.toThrow();
 });
 
 test('should parse JSON', async () => {
-  fetchMock.getOnce('http://localhost/api', {
-    status: 200,
-    body: { message: 'Hello World' },
+  const { getRootUrl } = await createMockEndpoint(() => [
+    200,
+    { message: 'Hello World' },
+  ]);
+
+  const fetch = createFetch({
+    getRootUrl,
+    retryOn: () => () => false,
+    getRequestId,
   });
 
   const response = await fetch('/api');
@@ -53,31 +74,55 @@ test('should parse JSON', async () => {
   );
 });
 
-test('no json', async () => {
-  fetchMock.getOnce('http://localhost/api', {
-    status: 200,
-    body: { message: 'Hello World' },
+test.each([true, false])('set headers when `json=%s`', async json => {
+  const onRequestHeaders = vi.fn();
+  const { getRootUrl } = await createMockEndpoint(req => {
+    onRequestHeaders(req.headers);
+    return [200, { message: 'Hello World' }];
   });
 
-  const fetch = createFetch({ json: false });
-  const response = await fetch('http://localhost/api');
+  const fetch = createFetch({ getRootUrl, json });
+  const response = await fetch('/api');
+
+  expect(onRequestHeaders).toHaveBeenCalledWith(
+    expect.objectContaining({
+      accept: json ? 'application/json' : '*/*',
+    })
+  );
+
+  if (json) {
+    expect(response.jsonData).toBeDefined();
+  } else {
+    expect(response.jsonData).not.toBeDefined();
+  }
 });
 
-test('should parse JSON for error responses', () => {
-  fetchMock.getOnce('http://localhost/api', {
-    status: 401,
-    body: { message: 'You must login' },
+test('should parse JSON for error responses', async () => {
+  const { getRootUrl } = await createMockEndpoint(() => [
+    401,
+    { message: 'You must login' },
+  ]);
+
+  const fetch = createFetch({
+    getRootUrl,
+    getRequestId,
   });
 
-  return fetch('/api').then(null, error => {
-    expect(error.response.status).toEqual(401);
-    expect(error.response.jsonData).toEqual({ message: 'You must login' });
-  });
+  await expect(
+    fetch('/api').then(null, error => [
+      error.response.status,
+      error.response.jsonData,
+    ])
+  ).resolves.toEqual([401, { message: 'You must login' }]);
 });
 
 test('retry on 503', async () => {
+  const { getRootUrl } = await createMockEndpoint(
+    cycleStatusCodes([503, 503, 503, 200])
+  );
+
   const fetch = createFetch({
-    getRootUrl: () => 'http://localhost',
+    getRootUrl,
     retryOn: () =>
       createRetryOn({
         max: 5,
@@ -87,42 +132,34 @@ test('retry on 503', async () => {
     getRequestId,
   });
 
-  mockDifferentResponses('/api', [503, 503, 503, 200]);
-
-  let response = await fetch('/api');
-  expect(response.status).toEqual(200);
-
-  response = await fetch('/api');
-  expect(response.status).toEqual(200);
-
-  response = await fetch('/api');
-  expect(response.status).toEqual(200);
+  await expect(fetch('/api').then(r => r.status)).resolves.toEqual(200);
 });
 
 test(
-  'retry on 503 until max',
+  'retry on 503 until max by default',
   async () => {
+    const { getRootUrl } = await createMockEndpoint(
+      cycleStatusCodes([503, 503, 503, 503, 503, 200])
+    );
+
     const fetch = createFetch({
-      getRootUrl: () => 'http://localhost',
+      getRootUrl,
     });
 
-    mockDifferentResponses('/api', [503, 503, 503, 503, 503, 200]);
-
-    let _error = null;
-    await fetch('/api').then(null, error => {
-      _error = error;
-    });
-
-    expect(_error).toBeInstanceOf(HttpError);
+    await expect(fetch('/api')).rejects.toThrow(HttpError);
   },
   { timeout: 20000 }
 );
 
 test('fetch timeout', async () => {
-  fetchMock.get('http://localhost/api', { status: 200 }, { delay: 20 });
+  const { getRootUrl } = await createMockEndpoint(async () => {
+    await delay(20);
+    return [200, { message: 'Hello World' }];
+  });
 
   const fetch = createFetch({
-    getRootUrl: () => 'http://localhost',
+    getRootUrl,
+    getRequestId,
     timeout: 10,
     retryOn: () => () => false,
   });
@@ -131,12 +168,16 @@ test('fetch timeout', async () => {
 });
 
 test('interceptors', async () => {
-  fetchMock.get('http://localhost/api', {
-    status: 200,
-    body: { message: 'Hello World' },
-  });
+  const { getRootUrl } = await createMockEndpoint(() => [
+    200,
+    { message: 'Hello World' },
+  ]);
 
-  const fetch = createFetch();
+  const fetch = createFetch({
+    getRootUrl,
+    retryOn: () => () => false,
+    getRequestId,
+  });
 
   const requestInterceptor = vi.fn();
   const responseInterceptor = vi.fn();
@@ -146,7 +187,7 @@ test('interceptors', async () => {
     response: responseInterceptor,
   });
 
-  let response = await fetch('http://localhost/api');
+  let response = await fetch('/api');
   expect(response.jsonData).toEqual({ message: 'Hello World' });
 
   expect(requestInterceptor).toHaveBeenCalled();
@@ -157,19 +198,19 @@ test('interceptors', async () => {
 
   removeInterceptor();
 
-  response = await fetch('http://localhost/api');
+  response = await fetch('/api');
 
   expect(requestInterceptor).not.toHaveBeenCalled();
   expect(responseInterceptor).not.toHaveBeenCalledWith(response);
 });
 
-function mockDifferentResponses(url: string, statusCodes: number[]) {
+function cycleStatusCodes(statusCodes: number[]): MockEndpoint<object, void> {
   let callCount = 0;
-  return fetchMock.get(`http://localhost${url}`, () => {
+  return async (req: IncomingMessage, body) => {
     const result = statusCodes[callCount % statusCodes.length];
     callCount++;
-    return result;
-  });
+    return [result, {} as object];
+  };
 }
 
 test('retry()', async () => {
