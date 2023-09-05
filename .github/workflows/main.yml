@@ -27,7 +27,3 @@ jobs:
       - run: pnpm run build
         env:
           CI: true
-
-      - run: pnpm run measure
-        env:
-          CI: true
