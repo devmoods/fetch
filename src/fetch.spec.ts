@@ -127,18 +127,29 @@ test.each([true, false])('set headers when `json=%s`', async json => {
     return [200, { message: 'Hello World' }];
   });
 
-  const fetch = createFetch({ getRootUrl, json });
-  const response = await fetch('/api');
+  const fetch = createFetch({
+    getRootUrl,
+    json,
+    getRequestId: () => 'test-request',
+  });
+  const response = await fetch('/api', { method: 'POST', body: '{}' });
 
   expect(onRequestHeaders).toHaveBeenCalledWith(
     expect.objectContaining({
       accept: json ? 'application/json' : '*/*',
+      'x-request-id': 'test-request',
     })
   );
 
   if (json) {
+    expect(onRequestHeaders).toHaveBeenCalledWith(
+      expect.objectContaining({ 'content-type': 'application/json' })
+    );
     expect(response.jsonData).toBeDefined();
   } else {
+    expect(onRequestHeaders).not.toHaveBeenCalledWith(
+      expect.objectContaining({ 'content-type': 'application/json' })
+    );
     expect(response.jsonData).not.toBeDefined();
   }
 });
