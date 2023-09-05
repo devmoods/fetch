@@ -115,7 +115,7 @@ export function createFetch({
 
       if (useJson) {
         baseHeaders['Accept'] = 'application/json';
-        if (options.method !== 'GET') {
+        if (options.method !== 'GET' && typeof options.body === 'string') {
           baseHeaders['Content-Type'] = 'application/json';
         }
       }

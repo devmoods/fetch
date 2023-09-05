@@ -33,7 +33,13 @@ async function createMockEndpoint<TResponse, TRequestBody>(
     const chunks: any[] = [];
     req.on('data', chunk => chunks.push(chunk));
     req.on('end', async () => {
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf-8') || '{}');
+      const data = Buffer.concat(chunks).toString('utf-8');
+      let body;
+      try {
+        body = JSON.parse(data || '{}');
+      } catch (error) {
+        body = data;
+      }
       const [statusCode, response] = await endpoint(req, body);
       res.writeHead(statusCode, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(response));
@@ -71,6 +77,46 @@ test('should parse JSON', async () => {
 
   await expect(response.text()).resolves.toEqual(
     JSON.stringify({ message: 'Hello World' })
+  );
+});
+
+test('FormData', async () => {
+  const onRequestHeaders = vi.fn();
+
+  const { getRootUrl } = await createMockEndpoint(req => {
+    onRequestHeaders(req.headers);
+    return [200, { message: 'Hello World' }];
+  });
+
+  const fetch = createFetch({ getRootUrl });
+
+  const formData = new FormData();
+  formData.append('test', '1234');
+
+  await expect(
+    fetch('/uploads', {
+      method: 'POST',
+      body: formData,
+    }).then(r => r.status)
+  ).resolves.toEqual(200);
+
+  expect(onRequestHeaders).toHaveBeenCalledWith(
+    expect.objectContaining({
+      'content-type': expect.stringMatching('multipart/form-data; boundary='),
+    })
+  );
+
+  await expect(
+    fetch('/uploads', {
+      method: 'POST',
+      body: JSON.stringify({ key: 123 }),
+    }).then(r => r.status)
+  ).resolves.toEqual(200);
+
+  expect(onRequestHeaders).toHaveBeenCalledWith(
+    expect.objectContaining({
+      'content-type': expect.stringMatching('application/json'),
+    })
   );
 });
 
