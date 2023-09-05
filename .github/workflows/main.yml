@@ -20,10 +20,8 @@ jobs:
           cache: 'pnpm'
       - run: pnpm install
 
-      - run: pnpm run test
+      - run: pnpm run test --run --coverage
         env:
           CI: true
 
       - run: pnpm run build
-        env:
-          CI: true
