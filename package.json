@@ -26,6 +26,7 @@
     "prepublishOnly": "pnpm run build"
   },
   "devDependencies": {
+    "@arethetypeswrong/cli": "^0.10.1",
     "@types/node": "^20.5.9",
     "@vitest/coverage-v8": "^0.34.3",
     "bundlesize": "^0.18.1",
