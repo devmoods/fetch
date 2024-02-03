@@ -20,6 +20,7 @@
   ],
   "scripts": {
     "test": "vitest",
+    "lint": "prettier src --check",
     "build:js": "NODE_ENV=production rollup -c",
     "build": "rm -rf dist && NODE_ENV=production rollup -c && ./postbuild.sh",
     "measure": "bundlesize",
@@ -43,9 +44,7 @@
     "node": ">=18.0.0"
   },
   "prettier": {
-    "singleQuote": true,
-    "arrowParens": "avoid",
-    "trailingComma": "es5"
+    "singleQuote": true
   },
   "bundlesize": [
     {

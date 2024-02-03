@@ -25,13 +25,13 @@ test('example', async () => {
       createRetryOn({
         max: 3,
         isRetriable: () => true,
-        getDelay: n => 500 * n,
+        getDelay: (n) => 500 * n,
       }),
   });
 
   fetch.intercept({
-    request: request => console.log(Object.fromEntries(request.headers)),
-    response: response => console.log('response', response.jsonData!),
+    request: (request) => console.log(Object.fromEntries(request.headers)),
+    response: (response) => console.log('response', response.jsonData!),
   });
 
   interface Todo {

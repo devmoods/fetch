@@ -23,15 +23,15 @@ const getRequestId = () => crypto.randomUUID();
 
 type MockEndpoint<TResponse, TRequestBody> = (
   req: IncomingMessage,
-  body: TRequestBody
+  body: TRequestBody,
 ) => Promise<[number, TResponse]> | [number, TResponse];
 
 async function createMockEndpoint<TResponse, TRequestBody>(
-  endpoint: MockEndpoint<TResponse, TRequestBody>
+  endpoint: MockEndpoint<TResponse, TRequestBody>,
 ) {
   const server = createServer((req, res) => {
     const chunks: any[] = [];
-    req.on('data', chunk => chunks.push(chunk));
+    req.on('data', (chunk) => chunks.push(chunk));
     req.on('end', async () => {
       const data = Buffer.concat(chunks).toString('utf-8');
       let body;
@@ -76,14 +76,14 @@ test('should parse JSON', async () => {
   expect(response.jsonData).toEqual({ message: 'Hello World' });
 
   await expect(response.text()).resolves.toEqual(
-    JSON.stringify({ message: 'Hello World' })
+    JSON.stringify({ message: 'Hello World' }),
   );
 });
 
 test('FormData', async () => {
   const onRequestHeaders = vi.fn();
 
-  const { getRootUrl } = await createMockEndpoint(req => {
+  const { getRootUrl } = await createMockEndpoint((req) => {
     onRequestHeaders(req.headers);
     return [200, { message: 'Hello World' }];
   });
@@ -97,13 +97,13 @@ test('FormData', async () => {
     fetch('/uploads', {
       method: 'POST',
       body: formData,
-    }).then(r => r.status)
+    }).then((r) => r.status),
   ).resolves.toEqual(200);
 
   expect(onRequestHeaders).toHaveBeenCalledWith(
     expect.objectContaining({
       'content-type': expect.stringMatching('multipart/form-data; boundary='),
-    })
+    }),
   );
 
   await expect(
@@ -111,13 +111,13 @@ test('FormData', async () => {
       method: 'POST',
       body: JSON.stringify({ key: 123 }),
       json: false,
-    }).then(r => r.status)
+    }).then((r) => r.status),
   ).resolves.toEqual(200);
 
   expect(onRequestHeaders).toHaveBeenCalledWith(
     expect.objectContaining({
       'content-type': expect.stringMatching('text/plain;charset=UTF-8'),
-    })
+    }),
   );
 
   await expect(
@@ -125,19 +125,19 @@ test('FormData', async () => {
       method: 'POST',
       body: JSON.stringify({ key: 123 }),
       headers: new Headers({ 'Content-type': 'application/json' }),
-    }).then(r => r.status)
+    }).then((r) => r.status),
   ).resolves.toEqual(200);
 
   expect(onRequestHeaders).toHaveBeenCalledWith(
     expect.objectContaining({
       'content-type': 'application/json',
-    })
+    }),
   );
 });
 
-test.each([true, false])('set headers when `json=%s`', async json => {
+test.each([true, false])('set headers when `json=%s`', async (json) => {
   const onRequestHeaders = vi.fn();
-  const { getRootUrl } = await createMockEndpoint(req => {
+  const { getRootUrl } = await createMockEndpoint((req) => {
     onRequestHeaders(req.headers);
     return [200, { message: 'Hello World' }];
   });
@@ -153,17 +153,17 @@ test.each([true, false])('set headers when `json=%s`', async json => {
     expect.objectContaining({
       accept: json ? 'application/json' : '*/*',
       'x-request-id': 'test-request',
-    })
+    }),
   );
 
   if (json) {
     expect(onRequestHeaders).toHaveBeenCalledWith(
-      expect.objectContaining({ 'content-type': 'application/json' })
+      expect.objectContaining({ 'content-type': 'application/json' }),
     );
     expect(response.jsonData).toBeDefined();
   } else {
     expect(onRequestHeaders).not.toHaveBeenCalledWith(
-      expect.objectContaining({ 'content-type': 'application/json' })
+      expect.objectContaining({ 'content-type': 'application/json' }),
     );
     expect(response.jsonData).not.toBeDefined();
   }
@@ -181,16 +181,16 @@ test('should parse JSON for error responses', async () => {
   });
 
   await expect(
-    fetch('/api').then(null, error => [
+    fetch('/api').then(null, (error) => [
       error.response.status,
       error.response.jsonData,
-    ])
+    ]),
   ).resolves.toEqual([401, { message: 'You must login' }]);
 });
 
 test('retry on 503', async () => {
   const { getRootUrl } = await createMockEndpoint(
-    cycleStatusCodes([503, 503, 503, 200])
+    cycleStatusCodes([503, 503, 503, 200]),
   );
 
   const fetch = createFetch({
@@ -199,19 +199,19 @@ test('retry on 503', async () => {
       createRetryOn({
         max: 5,
         isRetriable: () => true,
-        getDelay: n => 2 * n,
+        getDelay: (n) => 2 * n,
       }),
     getRequestId,
   });
 
-  await expect(fetch('/api').then(r => r.status)).resolves.toEqual(200);
+  await expect(fetch('/api').then((r) => r.status)).resolves.toEqual(200);
 });
 
 test(
   'retry on 503 until max by default',
   async () => {
     const { getRootUrl } = await createMockEndpoint(
-      cycleStatusCodes([503, 503, 503, 503, 503, 200])
+      cycleStatusCodes([503, 503, 503, 503, 503, 200]),
     );
 
     const fetch = createFetch({
@@ -220,7 +220,7 @@ test(
 
     await expect(fetch('/api')).rejects.toThrow(HttpError);
   },
-  { timeout: 20000 }
+  { timeout: 20000 },
 );
 
 test('fetch timeout', async () => {
@@ -331,7 +331,7 @@ test('timeout()', async () => {
   expect(result).toEqual('ok');
 
   await expect(
-    Promise.race([start(), delay(400).then(() => 'ok')]).finally(clear)
+    Promise.race([start(), delay(400).then(() => 'ok')]).finally(clear),
   ).rejects.toThrow(TimeoutError);
 });
 

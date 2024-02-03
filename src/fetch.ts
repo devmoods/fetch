@@ -79,11 +79,11 @@ export interface FetchClientOptions extends Omit<RequestOptions, 'retryOn'> {
 const _defaultRetryOn = () =>
   createRetryOn({
     max: 5,
-    isRetriable: error =>
+    isRetriable: (error) =>
       error instanceof HttpError
         ? error.response.status === 503
         : error instanceof TimeoutError,
-    getDelay: n => 500 * n,
+    getDelay: (n) => 500 * n,
   });
 
 const _defaultGetRequestId = () => {
@@ -109,7 +109,7 @@ export function createFetch({
 
   async function fetchJson<T>(
     url: string,
-    options: RequestOptions = {}
+    options: RequestOptions = {},
   ): Promise<HttpResponse<T>> {
     const useJson = options.json ?? defaultUseJson;
     const rootUrl = await getRootUrl(url);
@@ -172,7 +172,7 @@ export function createFetch({
             .json()
             .then(
               (json: T) => json,
-              () => undefined
+              () => undefined,
             )
         : undefined;
 
@@ -274,7 +274,7 @@ export function withTimeout<T>(promise: Promise<T>, ms: number) {
  * Sleep for a given number of milliseconds.
  */
 export function delay(ms: number) {
-  return new Promise(resolve => setTimeout(resolve, ms));
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /**
@@ -282,7 +282,7 @@ export function delay(ms: number) {
  */
 export function retry<T>(
   fn: (...args: any[]) => Promise<T>,
-  shouldRetry: (error: Error) => Promise<boolean> | boolean = () => true
+  shouldRetry: (error: Error) => Promise<boolean> | boolean = () => true,
 ) {
   const execute: typeof fn = async (...args) => {
     try {
