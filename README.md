@@ -27,12 +27,12 @@ import { createFetch, TimeoutError } from '@devmoods/fetch';
 const fetch = createFetch({
   getRootUrl: () => 'http://localhost:3000/api',
   timeout: 1000,
-  retryOn: () => error => error instanceof TimeoutError,
+  retryOn: () => (error) => error instanceof TimeoutError,
 });
 
 fetch.intercept({
-  request: request => console.log(request),
-  response: response => console.log(response),
+  request: (request) => console.log(request),
+  response: (response) => console.log(response),
 });
 ```
 
@@ -69,11 +69,11 @@ const fetch = createFetch({
   retryOn: () =>
     createRetryOn({
       max: 5,
-      isRetriable: error =>
+      isRetriable: (error) =>
         error instanceof HttpError
           ? error.response.status === 503
           : error instanceof TimeoutError,
-      getDelay: n => 500 * n,
+      getDelay: (n) => 500 * n,
     }),
 });
 ```
