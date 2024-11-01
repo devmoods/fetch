@@ -1,11 +1,10 @@
 name: CI
 on: [push]
 jobs:
-  env:
-    CI: true
-
   test:
     runs-on: ubuntu-latest
+    env:
+      CI: true
 
     strategy:
       matrix:
