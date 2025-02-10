@@ -207,21 +207,17 @@ test('retry on 503', async () => {
   await expect(fetch('/api').then((r) => r.status)).resolves.toEqual(200);
 });
 
-test(
-  'retry on 503 until max by default',
-  async () => {
-    const { getRootUrl } = await createMockEndpoint(
-      cycleStatusCodes([503, 503, 503, 503, 503, 200]),
-    );
+test('retry on 503 until max by default', { timeout: 20000 }, async () => {
+  const { getRootUrl } = await createMockEndpoint(
+    cycleStatusCodes([503, 503, 503, 503, 503, 200]),
+  );
 
-    const fetch = createFetch({
-      getRootUrl,
-    });
+  const fetch = createFetch({
+    getRootUrl,
+  });
 
-    await expect(fetch('/api')).rejects.toThrow(HttpError);
-  },
-  { timeout: 20000 },
-);
+  await expect(fetch('/api')).rejects.toThrow(HttpError);
+});
 
 test('fetch timeout', async () => {
   const { getRootUrl } = await createMockEndpoint(async () => {
