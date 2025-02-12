@@ -2,6 +2,8 @@ import { type StandardSchemaV1 } from '@standard-schema/spec';
 
 export type RetryOn = (error: Error) => Promise<boolean> | boolean;
 
+export type FetchImpl = typeof fetch;
+
 /**
  * Options
  */
@@ -12,6 +14,8 @@ export interface RequestOptions<
   TTransformedResponseData = TResponseData,
   TSchema extends StandardSchemaV1<TTransformedResponseData> = any,
 > extends RequestInit {
+  fetch?: FetchImpl;
+
   /**
    * Number of ms to wait before throwing a `TimeoutError`
    *
@@ -123,6 +127,7 @@ const _defaultGetRequestId = () => {
  * interceptors.
  */
 export function createFetch({
+  fetch: defaultFetch = fetch,
   getRootUrl = () => '',
   timeout: defaultTimeout = 0,
   retryOn: defaultRetryOn = _defaultRetryOn,
@@ -157,6 +162,7 @@ export function createFetch({
     const useJson = options.json ?? defaultUseJson;
     const transform = options.transform ?? defaultTransform;
     const rootUrl = await getRootUrl(url);
+    const fetch = options.fetch ?? defaultFetch;
 
     const createRequest = async () => {
       const headers = new Headers();

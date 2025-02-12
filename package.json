@@ -50,7 +50,7 @@
   "bundlesize": [
     {
       "path": "./dist/fetch.js",
-      "maxSize": "1.82 kB"
+      "maxSize": "1.85 kB"
     }
   ],
   "dependencies": {
