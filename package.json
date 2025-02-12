@@ -22,8 +22,7 @@
     "test": "vitest",
     "lint": "prettier --check **/*.{ts,mjs,yml,json}",
     "format": "prettier --write **/*.{ts,mjs,yml,json}",
-    "build:js": "NODE_ENV=production rollup -c",
-    "build": "rm -rf dist && NODE_ENV=production rollup -c && ./postbuild.sh",
+    "build": "rm -rf dist && tsc --noEmit && NODE_ENV=production rollup -c && ./postbuild.sh",
     "measure": "bundlesize",
     "prepublishOnly": "pnpm run build"
   },
@@ -51,7 +50,7 @@
   "bundlesize": [
     {
       "path": "./dist/fetch.js",
-      "maxSize": "1.69 kB"
+      "maxSize": "1.82 kB"
     }
   ],
   "dependencies": {

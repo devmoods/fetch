@@ -14,6 +14,7 @@ import {
   timeout,
   withTimeout,
 } from './fetch';
+import { snakeToCamelCase } from './casing';
 
 if (!globalThis.crypto) {
   // @ts-ignore
@@ -337,6 +338,49 @@ test('withTimeout', async () => {
   await expect(withTimeout(delay(200), 300)).resolves.toEqual(undefined);
 });
 
+test('fetch() transform', async () => {
+  const { getRootUrl } = await createMockEndpoint(async () => {
+    await delay(20);
+    return [200, [{ foo_bar: 'john' }]];
+  });
+
+  const fetch = createFetch({ getRootUrl, transform: () => [1, 2, 3] });
+
+  await expect(fetch('/api').then((r) => r.jsonData!)).resolves.toEqual([
+    1, 2, 3,
+  ]);
+
+  await expect(
+    fetch('/api', { transform: snakeToCamelCase }).then((r) => r.jsonData!),
+  ).resolves.toEqual([{ fooBar: 'john' }]);
+});
+
+test('fetch() transform request and response', async () => {
+  const { getRootUrl } = await createMockEndpoint(async () => {
+    await delay(20);
+    return [200, [{ foo_bar: 'john' }]];
+  });
+
+  const fetch = createFetch({
+    getRootUrl,
+    transform: {
+      response: () => [1, 2, 3],
+    },
+  });
+
+  await expect(fetch('/api').then((r) => r.jsonData!)).resolves.toEqual([
+    1, 2, 3,
+  ]);
+
+  await expect(
+    fetch('/api', {
+      transform: {
+        response: snakeToCamelCase,
+      },
+    }).then((r) => r.jsonData!),
+  ).resolves.toEqual([{ fooBar: 'john' }]);
+});
+
 test('fetch() schema', async () => {
   const { getRootUrl } = await createMockEndpoint(async () => {
     await delay(20);
@@ -353,13 +397,34 @@ test('fetch() schema', async () => {
   expectTypeOf(data).toEqualTypeOf<{ name: string }>();
 });
 
+test('fetch() schema + transform', async () => {
+  const { getRootUrl } = await createMockEndpoint(async () => {
+    await delay(20);
+    return [200, { foo_bar: 'john' }];
+  });
+
+  const fetch = createFetch({
+    getRootUrl,
+    transform: snakeToCamelCase,
+  });
+
+  const user = type({ fooBar: 'string' });
+
+  const response = await fetch('/api', {
+    schema: user,
+  });
+
+  const data = response.jsonData!;
+  expectTypeOf(data).toEqualTypeOf<{ fooBar: string }>();
+});
+
 test('fetch() schema validation error', async () => {
   const { getRootUrl } = await createMockEndpoint(async () => {
     await delay(20);
     return [200, { nme: 'john' }];
   });
 
-  const fetch = createFetch({ getRootUrl });
+  const fetch = createFetch({ getRootUrl, transform: {} });
 
   const user = type({ name: 'string' });
 

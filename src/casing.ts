@@ -1,9 +1,7 @@
 /**
  * Convert object properties from snake_case to camelCase.
  */
-export function snakeToCamelCase<T extends object>(
-  value: T,
-): SnakeToCamelCase<T> {
+export function snakeToCamelCase<T>(value: T): SnakeToCamelCase<T> {
   return transformKeys(value, (x) => {
     const camelized = x.replace(/[\-_\s]+(.)?/g, (_, c) => c.toUpperCase());
     return camelized.charAt(0).toLowerCase() + camelized.slice(1);
@@ -13,9 +11,7 @@ export function snakeToCamelCase<T extends object>(
 /**
  * Convert object properties from camelCase to snake_case.
  */
-export function camelToSnakeCase<T extends object>(
-  value: T,
-): CamelToSnakeCase<T> {
+export function camelToSnakeCase<T>(value: T): CamelToSnakeCase<T> {
   return transformKeys(value, (x) =>
     x
       .split(/(?=[A-Z])/)

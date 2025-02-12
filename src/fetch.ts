@@ -5,8 +5,13 @@ export type RetryOn = (error: Error) => Promise<boolean> | boolean;
 /**
  * Options
  */
-export interface RequestOptions<TSchema extends StandardSchemaV1 = any>
-  extends RequestInit {
+export interface RequestOptions<
+  TRequestData = any,
+  TTransformedRequestData = TRequestData,
+  TResponseData = any,
+  TTransformedResponseData = TResponseData,
+  TSchema extends StandardSchemaV1<TTransformedResponseData> = any,
+> extends RequestInit {
   /**
    * Number of ms to wait before throwing a `TimeoutError`
    *
@@ -29,6 +34,19 @@ export interface RequestOptions<TSchema extends StandardSchemaV1 = any>
    * Schema to validate the response against.
    */
   schema?: TSchema;
+
+  /**
+   * Transform the response data into something else.
+   *
+   * This will be run *before* `schema` validation.
+   */
+  transform?:
+    | ((data: TResponseData) => TTransformedResponseData)
+    | {
+        // Will possibly be added in the future.
+        request?: never;
+        response?: (data: TResponseData) => TTransformedResponseData;
+      };
 }
 
 /**
@@ -112,18 +130,32 @@ export function createFetch({
   requestIdHeaderName = 'X-Request-ID',
   getRequestId = _defaultGetRequestId,
   json: defaultUseJson = true,
+  transform: defaultTransform = (data) => data,
   ...defaultOptions
 }: FetchClientOptions = {}) {
   const interceptors: FetchInterceptor[] = [];
 
   async function fetchJson<
     TResponseData,
+    TRequestData = any,
+    TTransformedResponseData = TResponseData,
+    TTransformedRequestData = TRequestData,
     TSchema extends StandardSchemaV1<
-      TResponseData,
+      TTransformedResponseData,
       any
-    > = StandardSchemaV1<TResponseData>,
-  >(url: string, options: RequestOptions<TSchema> = {}) {
+    > = StandardSchemaV1<TTransformedResponseData>,
+  >(
+    url: string,
+    options: RequestOptions<
+      TRequestData,
+      TTransformedRequestData,
+      TResponseData,
+      TTransformedResponseData,
+      TSchema
+    > = {},
+  ) {
     const useJson = options.json ?? defaultUseJson;
+    const transform = options.transform ?? defaultTransform;
     const rootUrl = await getRootUrl(url);
 
     const createRequest = async () => {
@@ -184,8 +216,18 @@ export function createFetch({
             .clone()
             .json()
             .then(
-              (json: TResponseData) =>
-                options.schema ? standardValidate(options.schema, json) : json,
+              (json: TResponseData) => {
+                const transformed =
+                  typeof transform === 'function'
+                    ? transform(json)
+                    : transform.response
+                      ? transform.response(json)
+                      : json;
+
+                return options.schema
+                  ? standardValidate(options.schema, transformed)
+                  : transformed;
+              },
               () => undefined,
             )
         : undefined;
