@@ -1,21 +1,22 @@
 # @devmoods/fetch
 
-> JSON-friendly wrapper around the Fetch API [Fetch API](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API) with timeouts and automatic retries
+> JSON-friendly wrapper around the Fetch API [Fetch API](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API) with some additional features.
 
 ```bash
-npm install @devmoods/fetch
+pnpm install @devmoods/fetch
 ```
 
 ## Features
 
 - Assume JSON responses and always make it available as `response.jsonData` - no need to `await response.json()`
 - Create `fetch` instances with pre-configured options and root URLs.
-- Type argument `fetch<T>` to specify response types (no validation, so use wisely)
+- Type argument `fetch<T>` to specify response types, optionally inferred via [Standard Schema](https://github.com/standard-schema/standard-schema) validators
 - Throw a `HttpError` when `status < 200` or `status >= 400` (containing `error.response`)
-- Timeouts
+- Timeout after x seconds
 - Automatic retries with configurable behaviour
 - Request and Response interceptors
 - Attach `X-Request-ID` to all requests. Retried requests have the same ID
+- Camel to snake and snake to camel property transformers
 
 ## Examples
 
@@ -49,6 +50,16 @@ await fetch<User[]>('/users', {
   credentials: 'include',
   retryOn: () = false
 });
+```
+
+### Standard Schema
+
+```typescript
+import { type } from 'arktype';
+
+const names = type({ items: 'string[]' });
+
+await fetch('/names', { schema: names });
 ```
 
 ### Advanced `RetryOn` creator
