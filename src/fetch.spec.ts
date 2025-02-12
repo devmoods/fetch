@@ -1,11 +1,12 @@
 import * as crypto from 'node:crypto';
 import EventEmitter from 'node:events';
 import { IncomingMessage, createServer } from 'node:http';
-import { expect, test, vi } from 'vitest';
-
+import { expect, expectTypeOf, test, vi } from 'vitest';
+import { type } from 'arktype';
 import {
   HttpError,
   TimeoutError,
+  ValidationError,
   createFetch,
   createRetryOn,
   delay,
@@ -334,4 +335,35 @@ test('timeout()', async () => {
 test('withTimeout', async () => {
   await expect(withTimeout(delay(200), 100)).rejects.toThrow(TimeoutError);
   await expect(withTimeout(delay(200), 300)).resolves.toEqual(undefined);
+});
+
+test('fetch() schema', async () => {
+  const { getRootUrl } = await createMockEndpoint(async () => {
+    await delay(20);
+    return [200, { name: 'john' }];
+  });
+
+  const fetch = createFetch({ getRootUrl });
+
+  const user = type({ name: 'string' });
+
+  const response = await fetch('/api', { schema: user });
+
+  const data = response.jsonData!;
+  expectTypeOf(data).toEqualTypeOf<{ name: string }>();
+});
+
+test('fetch() schema validation error', async () => {
+  const { getRootUrl } = await createMockEndpoint(async () => {
+    await delay(20);
+    return [200, { nme: 'john' }];
+  });
+
+  const fetch = createFetch({ getRootUrl });
+
+  const user = type({ name: 'string' });
+
+  await expect(fetch('/api', { schema: user })).rejects.toThrow(
+    ValidationError,
+  );
 });

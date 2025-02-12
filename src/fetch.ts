@@ -1,9 +1,12 @@
+import { type StandardSchemaV1 } from '@standard-schema/spec';
+
 export type RetryOn = (error: Error) => Promise<boolean> | boolean;
 
 /**
  * Options
  */
-export interface RequestOptions extends RequestInit {
+export interface RequestOptions<TSchema extends StandardSchemaV1 = any>
+  extends RequestInit {
   /**
    * Number of ms to wait before throwing a `TimeoutError`
    *
@@ -21,6 +24,11 @@ export interface RequestOptions extends RequestInit {
    * Set json headers, on by default.
    */
   json?: boolean;
+
+  /**
+   * Schema to validate the response against.
+   */
+  schema?: TSchema;
 }
 
 /**
@@ -49,7 +57,8 @@ export interface FetchInterceptor {
  * on a per-request basis by the the options
  * given to `fetch`.
  */
-export interface FetchClientOptions extends Omit<RequestOptions, 'retryOn'> {
+export interface FetchClientOptions
+  extends Omit<RequestOptions, 'retryOn' | 'schema'> {
   /**
    * Get the rootUrl for each request.
    */
@@ -107,10 +116,13 @@ export function createFetch({
 }: FetchClientOptions = {}) {
   const interceptors: FetchInterceptor[] = [];
 
-  async function fetchJson<T>(
-    url: string,
-    options: RequestOptions = {},
-  ): Promise<HttpResponse<T>> {
+  async function fetchJson<
+    TResponseData,
+    TSchema extends StandardSchemaV1<
+      TResponseData,
+      any
+    > = StandardSchemaV1<TResponseData>,
+  >(url: string, options: RequestOptions<TSchema> = {}) {
     const useJson = options.json ?? defaultUseJson;
     const rootUrl = await getRootUrl(url);
 
@@ -164,14 +176,16 @@ export function createFetch({
         return withTimeout(fetch(request), timeoutMs);
       };
 
-      const response: HttpResponse<T> = await execute();
+      const response: HttpResponse<StandardSchemaV1.InferOutput<TSchema>> =
+        await execute();
 
       const jsonData = useJson
         ? await response
             .clone()
             .json()
             .then(
-              (json: T) => json,
+              (json: TResponseData) =>
+                options.schema ? standardValidate(options.schema, json) : json,
               () => undefined,
             )
         : undefined;
@@ -205,8 +219,8 @@ export function createFetch({
   return fetchJson;
 }
 
-export class HttpError<T> extends Error {
-  response: HttpResponse<T>;
+export class HttpError<TData> extends Error {
+  response: HttpResponse<TData>;
 
   constructor(response: Response) {
     const message = `${response.status} ${response.statusText} at ${response.url}`;
@@ -220,6 +234,18 @@ export class TimeoutError extends Error {
   constructor(message: string) {
     super(message);
     this.name = this.constructor.name;
+  }
+}
+
+export class ValidationError<TData = any> extends Error {
+  issues: readonly StandardSchemaV1.Issue[];
+  data: TData;
+
+  constructor(result: StandardSchemaV1.FailureResult, data: TData) {
+    super('Validation error');
+    this.name = this.constructor.name;
+    this.issues = result.issues;
+    this.data = data;
   }
 }
 
@@ -247,7 +273,7 @@ export function createRetryOn({
 }
 
 export function timeout(ms = 1000) {
-  let timeoutId: any;
+  let timeoutId: ReturnType<typeof setTimeout>;
   return {
     start(): Promise<never> {
       return new Promise((_, reject) => {
@@ -297,4 +323,25 @@ export function retry<T>(
   };
 
   return execute();
+}
+
+/**
+ * Validate the input data against a standard schema. E.g. arktype.
+ */
+export async function standardValidate<T extends StandardSchemaV1>(
+  schema: T,
+  input: StandardSchemaV1.InferInput<T>,
+): Promise<StandardSchemaV1.InferOutput<T>> {
+  let result = schema['~standard'].validate(input);
+
+  /* c8 ignore next 3 */
+  if (result instanceof Promise) {
+    result = await result;
+  }
+
+  if (result.issues) {
+    throw new ValidationError(result, input);
+  }
+
+  return result.value;
 }
