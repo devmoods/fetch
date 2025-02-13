@@ -52,17 +52,29 @@ await fetch<User[]>('/users', {
 });
 ```
 
+### Transforms
+
+```typescript
+import { createFetch, snakeToCamelCase } from '@devmoods/fetch';
+
+const fetch = createFetch({ transform: snakeToCamelCase });
+
+await fetch('/users');
+```
+
 ### Standard Schema
+
+Validates the _transformed_ data. See above.
 
 ```typescript
 import { type } from 'arktype';
 
-const names = type({ items: 'string[]' });
+const post = type({ name: 'string', body: 'string' });
 
-await fetch('/names', { schema: names });
+await fetch('/names', { schema: post.array() });
 ```
 
-### Advanced `RetryOn` creator
+### `createRetryOn`
 
 Use the exported `createRetryOn` to create functions you can pass to `retryOn`. This utility makes it easy to limit amount of attempts, determine what errors to retry and setting a backoff strategy (e.g. linear or exponential).
 
