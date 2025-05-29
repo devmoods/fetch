@@ -1,6 +1,6 @@
 # @devmoods/fetch
 
-> JSON-friendly wrapper around the Fetch API [Fetch API](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API) with some additional features.
+> Feature-rich, type-safe and delightful [Fetch API](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API) wrapper
 
 ```bash
 pnpm install @devmoods/fetch
@@ -54,6 +54,8 @@ await fetch<User[]>('/users', {
 
 ### Transforms
 
+Some APIs return `snake_case` when your app uses `camelCase` and vice-versa. Use the built-in transforms to convert. They are fully TypeScript-compatible and provides automatic type inference.
+
 ```typescript
 import { createFetch, snakeToCamelCase } from '@devmoods/fetch';
 
@@ -64,7 +66,7 @@ await fetch('/users');
 
 ### Standard Schema
 
-Validates the _transformed_ data. See above.
+Validates the _transformed_ data (see above) using a Standard Schema compatible validation library like [ArkType](https://arktype.io/) or [Zod](https://zod.dev/).
 
 ```typescript
 import { type } from 'arktype';
@@ -76,7 +78,7 @@ await fetch('/names', { schema: post.array() });
 
 ### `createRetryOn`
 
-Use the exported `createRetryOn` to create functions you can pass to `retryOn`. This utility makes it easy to limit amount of attempts, determine what errors to retry and setting a backoff strategy (e.g. linear or exponential).
+Network issues will eventually occur. This library has built-in support for retries. Use the exported `createRetryOn` to create functions you can pass to `retryOn`. This utility makes it easy to limit amount of attempts, determine what errors to retry and setting a backoff strategy (e.g. linear or exponential).
 
 ```ts
 import {

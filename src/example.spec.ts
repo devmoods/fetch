@@ -15,7 +15,7 @@ test('example', async () => {
 
   const fetch = createFetch({
     getRootUrl: () => 'https://jsonplaceholder.typicode.com',
-    timeout: 100,
+    timeout: 1000,
     requestIdHeaderName: 'X-Custom-Header',
     headers: {
       Authorization:
