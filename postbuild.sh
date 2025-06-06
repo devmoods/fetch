@@ -21,4 +21,3 @@ if [ ! $(find "dist" -maxdepth 1 -type f | wc -l) -eq 3 ]; then
 fi;
 
 node_modules/.bin/attw --pack .
-pnpm run measure
