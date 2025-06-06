@@ -55,5 +55,11 @@
   ],
   "dependencies": {
     "@standard-schema/spec": "^1.0.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "iltorb",
+      "esbuild"
+    ]
   }
 }
