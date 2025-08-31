@@ -164,9 +164,11 @@ export function createFetch({
     const rootUrl = await getRootUrl(url);
     const fetch = options.fetch ?? defaultFetch;
 
-    const createRequest = async () => {
+    const requestId = getRequestId();
+
+    const createRequest = async (requestId: string) => {
       const headers = new Headers();
-      headers.set(requestIdHeaderName, getRequestId());
+      headers.set(requestIdHeaderName, requestId);
 
       if (useJson) {
         headers.set('Accept', 'application/json');
@@ -192,13 +194,13 @@ export function createFetch({
       return request;
     };
 
-    const request = await createRequest();
-
     const retryOn = options.retryOn || defaultRetryOn();
 
     return retry(async () => {
       /* c8 ignore next */
       const timeoutMs = options.timeout ?? defaultTimeout ?? 0;
+
+      const request = await createRequest(requestId);
 
       const execute = async () => {
         for (const interceptor of interceptors) {

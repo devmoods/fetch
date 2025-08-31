@@ -206,7 +206,31 @@ test('retry on 503', async () => {
     getRequestId,
   });
 
-  await expect(fetch('/api').then((r) => r.status)).resolves.toEqual(200);
+  await expect(
+    fetch('/api').then((r) => [r.status, r.jsonData!]),
+  ).resolves.toEqual([200, { message: 'Hello World' }]);
+});
+
+test('retry with response body', async () => {
+  const { getRootUrl } = await createMockEndpoint(cycleStatusCodes([400]));
+
+  const fetch = createFetch({
+    getRootUrl,
+    retryOn: () =>
+      createRetryOn({
+        max: 2,
+        isRetriable: () => true,
+        getDelay: (n) => 0.5 * n,
+      }),
+    getRequestId,
+  });
+
+  await expect(
+    fetch('/api', {
+      method: 'POST',
+      body: JSON.stringify({ message: 'Hello World' }),
+    }).catch((e) => [e.response.status, e.response.jsonData!]),
+  ).resolves.toEqual([400, { message: 'Hello World' }]);
 });
 
 test('retry on 503 until max by default', { timeout: 20000 }, async () => {
@@ -279,7 +303,7 @@ function cycleStatusCodes(statusCodes: number[]): MockEndpoint<object, void> {
   return async (req: IncomingMessage, body) => {
     const result = statusCodes[callCount % statusCodes.length];
     callCount++;
-    return [result, {} as object];
+    return [result, { message: 'Hello World' } as object];
   };
 }
 
