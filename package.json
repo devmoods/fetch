@@ -32,7 +32,7 @@
     "arktype": "^2.1.20",
     "esbuild": "^0.25.9",
     "prettier": "^3.6.2",
-    "rollup": "^4.49.0",
+    "rollup": "^4.50.0",
     "rollup-plugin-dts": "^6.2.3",
     "rollup-plugin-esbuild": "^6.2.1",
     "ts-node": "^10.9.2",
