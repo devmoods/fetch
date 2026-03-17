@@ -79,8 +79,10 @@ export interface FetchInterceptor {
  * on a per-request basis by the the options
  * given to `fetch`.
  */
-export interface FetchClientOptions
-  extends Omit<RequestOptions, 'retryOn' | 'schema'> {
+export interface FetchClientOptions extends Omit<
+  RequestOptions,
+  'retryOn' | 'schema'
+> {
   /**
    * Get the rootUrl for each request.
    */
@@ -145,10 +147,8 @@ export function createFetch({
     TRequestData = any,
     TTransformedResponseData = TResponseData,
     TTransformedRequestData = TRequestData,
-    TSchema extends StandardSchemaV1<
-      TTransformedResponseData,
-      any
-    > = StandardSchemaV1<TTransformedResponseData>,
+    TSchema extends StandardSchemaV1<TTransformedResponseData, any> =
+      StandardSchemaV1<TTransformedResponseData>,
   >(
     url: string,
     options: RequestOptions<
