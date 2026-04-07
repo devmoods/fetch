@@ -255,7 +255,7 @@ export function createFetch({
       }
 
       return response;
-    }, retryOn);
+    }, retryOn)();
   }
 
   fetchJson.intercept = (interceptor: FetchInterceptor) => {
@@ -367,14 +367,14 @@ export function retry<T>(
       return await fn(...args);
     } catch (error: any) {
       if (await shouldRetry(error)) {
-        return execute();
+        return execute(...args);
       }
 
       throw error;
     }
   };
 
-  return execute();
+  return execute;
 }
 
 /**

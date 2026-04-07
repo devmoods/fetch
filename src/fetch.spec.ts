@@ -314,9 +314,24 @@ test('retry()', async () => {
     if (i++ < 5) {
       throw new Error();
     }
-  });
+  })();
 
   expect(i).toEqual(6);
+});
+
+test('retry() preserves args across retries', async () => {
+  let i = 0;
+
+  const fn = retry(async (value: string) => {
+    if (i++ < 2) {
+      throw new Error(value);
+    }
+
+    return value;
+  });
+
+  await expect(fn('hello')).resolves.toEqual('hello');
+  expect(i).toEqual(3);
 });
 
 test('TimeoutError', () => {
