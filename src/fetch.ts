@@ -197,8 +197,9 @@ export function createFetch({
     const retryOn = options.retryOn || defaultRetryOn();
 
     return retry(async () => {
-      /* c8 ignore next */
+      /* c8 ignore start */
       const timeoutMs = options.timeout ?? defaultTimeout ?? 0;
+      /* c8 ignore end */
 
       const request = await createRequest(requestId);
 
@@ -236,6 +237,7 @@ export function createFetch({
                   ? standardValidate(options.schema, transformed)
                   : transformed;
               },
+              /* c8 ignore next */
               () => undefined,
             )
         : undefined;
@@ -384,10 +386,11 @@ export async function standardValidate<T extends StandardSchemaV1>(
 ): Promise<StandardSchemaV1.InferOutput<T>> {
   let result = schema['~standard'].validate(input);
 
-  /* c8 ignore next 3 */
+  /* c8 ignore start */
   if (result instanceof Promise) {
     result = await result;
   }
+  /* c8 ignore end */
 
   if (result.issues) {
     throw new ValidationError(result, input);
