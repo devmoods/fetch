@@ -1,6 +1,6 @@
 # @devmoods/fetch
 
-> Feature-rich, type-safe and delightful [Fetch API](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API) wrapper
+Feature-rich and type-safe [Fetch API](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API) wrapper with retries, timeouts, interceptors, and schema validation.
 
 ```bash
 pnpm install @devmoods/fetch
@@ -8,100 +8,202 @@ pnpm install @devmoods/fetch
 
 ## Features
 
-- Assume JSON responses and always make it available as `response.jsonData` - no need to `await response.json()`
-- Create `fetch` instances with pre-configured options and root URLs.
-- Type argument `fetch<T>` to specify response types, optionally inferred via [Standard Schema](https://github.com/standard-schema/standard-schema) validators
-- Throw a `HttpError` when `status < 200` or `status >= 400` (containing `error.response`)
-- Timeout after x seconds
-- Automatic retries with configurable behaviour
-- Request and Response interceptors
-- Attach `X-Request-ID` to all requests. Retried requests have the same ID
-- Camel to snake and snake to camel property transformers
+- Auto-parse JSON responses into `response.jsonData` (no manual `await response.json()`)
+- Create reusable `fetch` clients with shared defaults
+- Infer response types from generics or [Standard Schema](https://github.com/standard-schema/standard-schema)
+- Throw `HttpError` for non-success responses (`status < 200` or `status >= 400`)
+- Request timeouts and configurable retry behavior
+- Request/response interceptors
+- Automatic request IDs (`X-Request-ID`) preserved across retries
+- Built-in `snake_case` / `camelCase` transformers
+- AbortSignal support across requests, retries, and timing helpers
 
-## Examples
-
-### Setup a configured `fetch` instance
+## Quick Start
 
 ```typescript
-import { createFetch, TimeoutError } from '@devmoods/fetch';
-
-const fetch = createFetch({
-  getRootUrl: () => 'http://localhost:3000/api',
-  timeout: 1000,
-  retryOn: () => (error) => error instanceof TimeoutError,
-});
-
-fetch.intercept({
-  request: (request) => console.log(request),
-  response: (response) => console.log(response),
-});
-```
-
-### Basic usage
-
-```typescript
-type User = Record<string, any>;
-
-const response = await fetch<User>('/users/1');
-console.log(response.jsonData);
-
-await fetch<User[]>('/users', {
-  timeout: 5000,
-  credentials: 'include',
-  retryOn: () = false
-});
-```
-
-### Transforms
-
-Some APIs return `snake_case` when your app uses `camelCase` and vice-versa. Use the built-in transforms to convert. They are fully TypeScript-compatible and provides automatic type inference.
-
-```typescript
-import { createFetch, snakeToCamelCase } from '@devmoods/fetch';
-
-const fetch = createFetch({ transform: snakeToCamelCase });
-
-await fetch('/users');
-```
-
-### Standard Schema
-
-Validates the _transformed_ data (see above) using a Standard Schema compatible validation library like [ArkType](https://arktype.io/) or [Zod](https://zod.dev/).
-
-```typescript
-import { type } from 'arktype';
-
-const post = type({ name: 'string', body: 'string' });
-
-await fetch('/names', { schema: post.array() });
-```
-
-### `createRetryOn`
-
-Network issues will eventually occur. This library has built-in support for retries. Use the exported `createRetryOn` to create functions you can pass to `retryOn`. This utility makes it easy to limit amount of attempts, determine what errors to retry and setting a backoff strategy (e.g. linear or exponential).
-
-```ts
 import {
+  HttpError,
+  TimeoutError,
   createFetch,
   createRetryOn,
-  TimeoutError,
-  HttpError,
 } from '@devmoods/fetch';
 
 const fetch = createFetch({
   getRootUrl: () => 'http://localhost:3000/api',
-  timeout: 20000,
+  timeout: 2_000,
+  retryOn: () =>
+    createRetryOn({
+      max: 3,
+      isRetriable: (error) =>
+        error instanceof TimeoutError ||
+        (error instanceof HttpError && error.response.status === 503),
+      getDelay: (attempt) => attempt * 500,
+    }),
+});
+
+type User = { id: string; firstName: string };
+
+const response = await fetch<User>('/users/1');
+console.log(response.jsonData?.firstName);
+```
+
+## Interceptors
+
+```typescript
+fetch.intercept({
+  request: (request) => {
+    console.log('Request:', request.method, request.url);
+  },
+  response: (response) => {
+    console.log('Response:', response.status, response.url);
+  },
+});
+```
+
+`fetch.intercept(...)` returns an unsubscribe function you can call to remove the interceptor.
+
+## Per-request Overrides
+
+You can override client defaults for each request:
+
+```typescript
+await fetch('/users', {
+  method: 'POST',
+  body: JSON.stringify({ firstName: 'Ada' }),
+  timeout: 5_000,
+  credentials: 'include',
+  retryOn: () => false,
+});
+```
+
+## Transforms
+
+Useful when your API returns `snake_case` but your app uses `camelCase`.
+Only response transforms are supported at the moment.
+
+```typescript
+import { createFetch, snakeToCamelCase } from '@devmoods/fetch';
+
+const fetch = createFetch({
+  transform: snakeToCamelCase,
+});
+
+const response = await fetch('/users');
+console.log(response.jsonData);
+```
+
+You can also provide a per-request transform:
+
+```typescript
+await fetch('/users', {
+  transform: {
+    response: snakeToCamelCase,
+  },
+});
+```
+
+## Schema Validation (Standard Schema)
+
+Validation runs after transform, using any Standard Schema compatible library (for example [ArkType](https://arktype.io/) or [Zod](https://zod.dev/)).
+
+```typescript
+import { type } from 'arktype';
+
+const userSchema = type({ id: 'string', firstName: 'string' });
+
+const response = await fetch('/users/1', {
+  schema: userSchema,
+});
+
+response.jsonData; // typed as { id: string; firstName: string }
+```
+
+## Retries with `createRetryOn`
+
+`createRetryOn` helps define:
+- max attempts
+- which errors are retriable
+- retry delay strategy (linear, exponential, etc.)
+
+```typescript
+import {
+  HttpError,
+  TimeoutError,
+  createFetch,
+  createRetryOn,
+} from '@devmoods/fetch';
+
+const fetch = createFetch({
+  timeout: 2_000,
   retryOn: () =>
     createRetryOn({
       max: 5,
       isRetriable: (error) =>
-        error instanceof HttpError
-          ? error.response.status === 503
-          : error instanceof TimeoutError,
-      getDelay: (n) => 500 * n,
+        error instanceof TimeoutError ||
+        (error instanceof HttpError && error.response.status === 503),
+      getDelay: (attempt) => attempt * 500,
     }),
 });
 ```
+
+## Signal Usage
+
+Abort signals work with:
+- request cancellation (`fetch('/path', { signal })`)
+- retry delay cancellation (`createRetryOn(...)`)
+- helper utilities (`withTimeout`, `delay`, `timeout`)
+
+### Cancel an in-flight request
+
+```typescript
+const controller = new AbortController();
+
+const promise = fetch('/users/1', { signal: controller.signal });
+
+controller.abort(new Error('User navigated away'));
+await promise; // rejects with the abort reason
+```
+
+### Cancel retries from the same signal
+
+When you pass `signal` to a request, default retry behavior also stops immediately when the signal aborts.
+
+```typescript
+const controller = new AbortController();
+
+const request = fetch('/unstable-endpoint', {
+  signal: controller.signal,
+});
+
+setTimeout(() => controller.abort(new Error('Cancelled by UI')), 750);
+await request;
+```
+
+### Use signal-aware helper utilities
+
+```typescript
+import { delay, withTimeout } from '@devmoods/fetch';
+
+const controller = new AbortController();
+
+await delay(1_000, { signal: controller.signal }); // rejects if aborted
+
+await withTimeout(
+  async (signal) => {
+    // pass signal to nested operations
+    await delay(200, { signal });
+    return 'ok';
+  },
+  500,
+  { signal: controller.signal },
+);
+```
+
+## Errors
+
+- `HttpError`: response status is outside expected success range
+- `TimeoutError`: request timed out
+- `ValidationError`: schema validation failed
 
 ## License
 
