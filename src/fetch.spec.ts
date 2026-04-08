@@ -515,7 +515,9 @@ test('fetch() transform', async () => {
   ]);
 
   await expect(
-    fetch('/api', { transform: snakeToCamelCase }).then((r) => r.jsonData!),
+    fetch<{ fooBar: string }>('/api', { transform: snakeToCamelCase }).then(
+      (r) => r.jsonData!,
+    ),
   ).resolves.toEqual([{ fooBar: 'john' }]);
 });
 
