@@ -109,7 +109,7 @@ export interface FetchClientOptions extends Omit<
   json?: boolean;
 }
 
-const _defaultRetryOn = () =>
+const _defaultRetryOn = (signal?: AbortSignal) =>
   createRetryOn({
     max: 5,
     isRetriable: (error) =>
@@ -117,6 +117,7 @@ const _defaultRetryOn = () =>
         ? error.response.status === 503
         : error instanceof TimeoutError,
     getDelay: (n) => 500 * n,
+    signal,
   });
 
 const _defaultGetRequestId = () => {
@@ -194,7 +195,24 @@ export function createFetch({
       return request;
     };
 
-    const retryOn = options.retryOn || defaultRetryOn();
+    const retryController = new AbortController();
+    const requestSignal = options.signal;
+
+    const abortRetry = () => {
+      retryController.abort(requestSignal?.reason);
+    };
+
+    if (requestSignal?.aborted) {
+      retryController.abort(requestSignal.reason);
+    } else {
+      requestSignal?.addEventListener('abort', abortRetry, { once: true });
+    }
+
+    const retryOn =
+      options.retryOn ||
+      (defaultRetryOn === _defaultRetryOn
+        ? _defaultRetryOn(retryController.signal)
+        : defaultRetryOn());
 
     return retry(async () => {
       /* c8 ignore start */
@@ -204,17 +222,19 @@ export function createFetch({
       const request = await createRequest(requestId);
 
       const execute = async () => {
-        for (const interceptor of interceptors) {
-          if (interceptor.request) {
-            await interceptor.request(request);
-          }
-        }
-
-        if (!timeoutMs) {
-          return fetch(request);
-        }
-
-        return withTimeout(fetch(request), timeoutMs);
+        return withTimeout(
+          async (signal) => {
+            const withSignal = new Request(request, { signal });
+            for (const interceptor of interceptors) {
+              if (interceptor.request) {
+                await interceptor.request(withSignal);
+              }
+            }
+            return fetch(withSignal);
+          },
+          timeoutMs,
+          { signal: request.signal },
+        );
       };
 
       const response: HttpResponse<StandardSchemaV1.InferOutput<TSchema>> =
@@ -255,7 +275,9 @@ export function createFetch({
       }
 
       return response;
-    }, retryOn)();
+    }, retryOn)().finally(() => {
+      requestSignal?.removeEventListener('abort', abortRetry);
+    });
   }
 
   fetchJson.intercept = (interceptor: FetchInterceptor) => {
@@ -305,12 +327,14 @@ export interface RetryOnOptions {
   max: number;
   isRetriable: (error: Error) => boolean;
   getDelay: (attempts: number) => number;
+  signal?: AbortSignal;
 }
 
 export function createRetryOn({
   max,
   isRetriable,
   getDelay,
+  signal,
 }: RetryOnOptions): RetryOn {
   let attempts = 0;
   return async function retryOn(error) {
@@ -319,40 +343,138 @@ export function createRetryOn({
     if (!shouldRetry) {
       return false;
     }
-    await delay(getDelay(attempts));
+    await delay(getDelay(attempts), { signal });
     return true;
   };
 }
 
-export function timeout(ms = 1000) {
-  let timeoutId: ReturnType<typeof setTimeout>;
-  return {
-    start(): Promise<never> {
-      return new Promise((_, reject) => {
-        timeoutId = setTimeout(() => {
-          reject(new TimeoutError('Timeout'));
-        }, ms);
-      });
-    },
-    clear() {
+function toAbortError(reason?: unknown) {
+  if (reason instanceof Error) {
+    return reason;
+  }
+
+  return new Error('Aborted');
+}
+
+export function timeout(ms = 1000, options: { signal?: AbortSignal } = {}) {
+  const controller = new AbortController();
+  const { signal } = options;
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+
+  const clear = () => {
+    if (timeoutId !== undefined) {
       clearTimeout(timeoutId);
+      timeoutId = undefined;
+    }
+    if (onAbort) {
+      controller.signal.removeEventListener('abort', onAbort);
+      onAbort = undefined;
+    }
+    signal?.removeEventListener('abort', abort);
+  };
+
+  const abort = () => {
+    clear();
+    controller.abort(signal?.reason);
+  };
+
+  if (signal?.aborted) {
+    controller.abort(signal.reason);
+  } else {
+    signal?.addEventListener('abort', abort, { once: true });
+  }
+
+  return {
+    signal: controller.signal,
+    start(): Promise<never> {
+      return new Promise<never>((_, reject) => {
+        onAbort = () => reject(toAbortError(controller.signal.reason));
+
+        if (controller.signal.aborted) {
+          onAbort();
+          return;
+        }
+
+        controller.signal.addEventListener('abort', onAbort, { once: true });
+
+        timeoutId = setTimeout(() => {
+          timeoutId = undefined;
+          signal?.removeEventListener('abort', abort);
+          controller.abort(new TimeoutError('Timeout'));
+        }, ms);
+      }).finally(clear);
     },
+    clear,
   };
 }
 
 /**
  * Reject a promise after a given number of milliseconds.
  */
-export function withTimeout<T>(promise: Promise<T>, ms: number) {
-  const { start, clear } = timeout(ms);
-  return Promise.race([start(), promise]).finally(clear);
+export async function withTimeout<T>(
+  fn: (signal: AbortSignal) => Promise<T>,
+  ms: number,
+  options: { signal?: AbortSignal } = {},
+) {
+  const parentSignal = options.signal;
+
+  if (parentSignal?.aborted) {
+    throw parentSignal.reason;
+  }
+
+  if (ms <= 0 || !Number.isFinite(ms)) {
+    return fn(parentSignal ?? new AbortController().signal);
+  }
+
+  const controller = new AbortController();
+  const { signal } = controller;
+
+  const onParentAbort = () => {
+    controller.abort(parentSignal!.reason);
+  };
+
+  if (parentSignal) {
+    parentSignal.addEventListener('abort', onParentAbort, { once: true });
+  }
+
+  const timer = setTimeout(() => {
+    controller.abort(new TimeoutError(`Timed out after ${ms} ms`));
+  }, ms);
+
+  try {
+    return await fn(signal);
+  } finally {
+    clearTimeout(timer);
+    parentSignal?.removeEventListener('abort', onParentAbort);
+  }
 }
 
 /**
  * Sleep for a given number of milliseconds.
  */
-export function delay(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+export function delay(ms: number, options: { signal?: AbortSignal } = {}) {
+  const { signal } = options;
+
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(toAbortError(signal.reason));
+      return;
+    }
+
+    const timeoutId = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+
+    const onAbort = () => {
+      clearTimeout(timeoutId);
+      signal?.removeEventListener('abort', onAbort);
+      reject(toAbortError(signal?.reason));
+    };
+
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 /**

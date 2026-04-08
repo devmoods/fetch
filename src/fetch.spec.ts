@@ -258,7 +258,7 @@ test('fetch timeout', async () => {
     retryOn: () => () => false,
   });
 
-  await expect(fetch('/api')).rejects.toThrow('Timeout');
+  await expect(fetch('/api')).rejects.toThrow(TimeoutError);
 });
 
 test('interceptors', async () => {
@@ -357,6 +357,22 @@ test('createRetryOn', async () => {
   expect(await retryOn(error)).toEqual(false);
 });
 
+test('createRetryOn aborts delay', async () => {
+  const controller = new AbortController();
+  const retryOn = createRetryOn({
+    max: 2,
+    isRetriable: () => true,
+    getDelay: () => 100,
+    signal: controller.signal,
+  });
+
+  const pending = retryOn(new Error('retry'));
+
+  controller.abort(new Error('aborted'));
+
+  await expect(pending).rejects.toThrow('aborted');
+});
+
 test('timeout()', async () => {
   const { start, clear } = timeout(100);
 
@@ -373,8 +389,117 @@ test('timeout()', async () => {
 });
 
 test('withTimeout', async () => {
-  await expect(withTimeout(delay(200), 100)).rejects.toThrow(TimeoutError);
-  await expect(withTimeout(delay(200), 300)).resolves.toEqual(undefined);
+  await expect(
+    withTimeout((signal) => delay(200, { signal }), 100),
+  ).rejects.toThrow(TimeoutError);
+
+  await expect(
+    withTimeout((signal) => delay(200, { signal }), 300),
+  ).resolves.toEqual(undefined);
+});
+
+test('withTimeout aborts underlying work', async () => {
+  let aborted = false;
+
+  await expect(
+    withTimeout(
+      (signal) =>
+        new Promise((resolve, reject) => {
+          signal.addEventListener(
+            'abort',
+            () => {
+              aborted = true;
+              reject(signal.reason);
+            },
+            { once: true },
+          );
+        }),
+      50,
+    ),
+  ).rejects.toThrow(TimeoutError);
+
+  expect(aborted).toEqual(true);
+});
+
+test('fetch timeout aborts underlying request', async () => {
+  let aborted = false;
+
+  const fetch = createFetch({
+    retryOn: () => () => false,
+    fetch: (input, init) =>
+      new Promise((_resolve, reject) => {
+        const signal = input instanceof Request ? input.signal : init?.signal;
+
+        signal?.addEventListener(
+          'abort',
+          () => {
+            aborted = true;
+            reject(signal.reason);
+          },
+          { once: true },
+        );
+      }) as Promise<Response>,
+  });
+
+  await expect(fetch('http://example.com', { timeout: 10 })).rejects.toThrow(
+    TimeoutError,
+  );
+
+  expect(aborted).toEqual(true);
+});
+
+test('fetch abort forwards caller signal reason', async () => {
+  const controller = new AbortController();
+  const abortReason = new Error('caller aborted');
+
+  const fetch = createFetch({
+    retryOn: () => () => false,
+    fetch: (input, init) =>
+      new Promise((_resolve, reject) => {
+        const signal = input instanceof Request ? input.signal : init?.signal;
+
+        if (signal?.aborted) {
+          reject(signal.reason);
+          return;
+        }
+
+        signal?.addEventListener(
+          'abort',
+          () => {
+            reject(signal.reason);
+          },
+          { once: true },
+        );
+      }) as Promise<Response>,
+  });
+
+  const pending = fetch('http://example.com', { signal: controller.signal });
+  controller.abort(abortReason);
+
+  await expect(pending).rejects.toThrow('caller aborted');
+});
+
+test('fetch abort cancels retry delay with caller reason', async () => {
+  const controller = new AbortController();
+  const abortReason = new Error('caller aborted during retry');
+
+  const fetchFn = vi.fn(async () => {
+    return new Response(JSON.stringify({ message: 'retry' }), {
+      status: 503,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  });
+
+  const fetch = createFetch({ fetch: fetchFn });
+  const pending = fetch('http://example.com', { signal: controller.signal });
+
+  await vi.waitFor(() => {
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  controller.abort(abortReason);
+
+  await expect(pending).rejects.toThrow('caller aborted during retry');
 });
 
 test('fetch() transform', async () => {
