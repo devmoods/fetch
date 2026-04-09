@@ -9,7 +9,7 @@
     "type": "git",
     "url": "https://github.com/devmoods/fetch.git"
   },
-  "version": "4.2.0",
+  "version": "4.3.0",
   "main": "dist/fetch.cjs.js",
   "module": "dist/fetch.js",
   "types": "dist/fetch.d.ts",
