@@ -343,6 +343,25 @@ test('TimeoutError', () => {
   }
 });
 
+test('HttpError has correct name and message', async () => {
+  const { getRootUrl } = await createMockEndpoint(() => [
+    404,
+    { error: 'not found' },
+  ]);
+
+  const fetch = createFetch({
+    getRootUrl,
+    retryOn: () => () => false,
+    getRequestId,
+  });
+
+  const error = await fetch('/api/resource').catch((e) => e);
+  expect(error).toBeInstanceOf(HttpError);
+  expect(error.name).toEqual('HttpError');
+  expect(error.message).toMatch(/404/);
+  expect(error.message).toMatch(/http:\/\/localhost/);
+});
+
 test('createRetryOn', async () => {
   const retryOn = createRetryOn({
     max: 2,
@@ -597,4 +616,112 @@ test('fetch() schema validation error', async () => {
   await expect(fetch('/api', { schema: user })).rejects.toThrow(
     ValidationError,
   );
+});
+
+test('ValidationError has issues and data', async () => {
+  const { getRootUrl } = await createMockEndpoint(async () => [
+    200,
+    { nme: 'john' },
+  ]);
+
+  const fetch = createFetch({ getRootUrl });
+  const user = type({ name: 'string' });
+
+  const error = await fetch('/api', { schema: user }).catch((e) => e);
+
+  expect(error).toBeInstanceOf(ValidationError);
+  expect(error.name).toEqual('ValidationError');
+  expect(error.issues.length).toBeGreaterThan(0);
+  expect(error.data).toEqual({ nme: 'john' });
+});
+
+test('response interceptor is called for error responses', async () => {
+  const { getRootUrl } = await createMockEndpoint(() => [
+    401,
+    { error: 'unauthorized' },
+  ]);
+
+  const fetch = createFetch({
+    getRootUrl,
+    retryOn: () => () => false,
+    getRequestId,
+  });
+
+  const responseInterceptor = vi.fn();
+  fetch.intercept({ response: responseInterceptor });
+
+  await expect(fetch('/api')).rejects.toThrow(HttpError);
+
+  expect(responseInterceptor).toHaveBeenCalledOnce();
+  expect(responseInterceptor.mock.calls[0][0].status).toEqual(401);
+});
+
+test('per-request retryOn overrides client retryOn', async () => {
+  const { getRootUrl } = await createMockEndpoint(
+    cycleStatusCodes([503, 200]),
+  );
+
+  const fetch = createFetch({
+    getRootUrl,
+    retryOn: () => () => false,
+    getRequestId,
+  });
+
+  const response = await fetch('/api', {
+    retryOn: createRetryOn({
+      max: 2,
+      isRetriable: () => true,
+      getDelay: () => 0,
+    }),
+  });
+
+  expect(response.status).toEqual(200);
+});
+
+test('withTimeout(fn, 0) does not time out', async () => {
+  // If withTimeout started a setTimeout(..., 0), the signal would be aborted
+  // before the 50ms delay completes and the promise would reject. Resolving
+  // confirms that no timer is set when ms <= 0.
+  await expect(
+    withTimeout((signal) => delay(50, { signal }), 0),
+  ).resolves.toEqual(undefined);
+});
+
+test('withTimeout(fn, Infinity) does not time out', async () => {
+  await expect(
+    withTimeout((signal) => delay(50, { signal }), Infinity),
+  ).resolves.toEqual(undefined);
+});
+
+test('withTimeout throws immediately if signal is already aborted', async () => {
+  const controller = new AbortController();
+  const reason = new Error('pre-aborted');
+  controller.abort(reason);
+
+  await expect(
+    withTimeout((signal) => delay(100, { signal }), 500, {
+      signal: controller.signal,
+    }),
+  ).rejects.toThrow('pre-aborted');
+});
+
+test('delay rejects immediately if signal is already aborted', async () => {
+  const controller = new AbortController();
+  const reason = new Error('pre-aborted');
+  controller.abort(reason);
+
+  await expect(delay(1000, { signal: controller.signal })).rejects.toThrow(
+    'pre-aborted',
+  );
+});
+
+test('timeout() with already-aborted signal rejects start() immediately', async () => {
+  const controller = new AbortController();
+  const reason = new Error('pre-aborted');
+  controller.abort(reason);
+
+  const { start, clear } = timeout(1000, { signal: controller.signal });
+
+  await expect(start()).rejects.toThrow('pre-aborted');
+  clear();
 });
