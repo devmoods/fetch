@@ -109,7 +109,7 @@ export interface FetchClientOptions extends Omit<
   json?: boolean;
 }
 
-const _defaultRetryOn = (signal?: AbortSignal) =>
+const _defaultRetryOn = (signal?: AbortSignal | null) =>
   createRetryOn({
     max: 5,
     isRetriable: (error) =>
@@ -314,7 +314,7 @@ export interface RetryOnOptions {
   max: number;
   isRetriable: (error: Error) => boolean;
   getDelay: (attempts: number) => number;
-  signal?: AbortSignal;
+  signal?: AbortSignal | null;
 }
 
 export function createRetryOn({
@@ -432,7 +432,10 @@ export async function withTimeout<T>(
 /**
  * Sleep for a given number of milliseconds.
  */
-export function delay(ms: number, options: { signal?: AbortSignal } = {}) {
+export function delay(
+  ms: number,
+  options: { signal?: AbortSignal | null } = {},
+) {
   const { signal } = options;
 
   return new Promise<void>((resolve, reject) => {

@@ -696,9 +696,7 @@ test('response interceptor is called for error responses', async () => {
 });
 
 test('per-request retryOn overrides client retryOn', async () => {
-  const { getRootUrl } = await createMockEndpoint(
-    cycleStatusCodes([503, 200]),
-  );
+  const { getRootUrl } = await createMockEndpoint(cycleStatusCodes([503, 200]));
 
   const fetch = createFetch({
     getRootUrl,
