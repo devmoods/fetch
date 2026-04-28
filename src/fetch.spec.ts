@@ -498,6 +498,45 @@ test('fetch abort forwards caller signal reason', async () => {
   await expect(pending).rejects.toThrow('caller aborted');
 });
 
+test('fetch abort cancels streaming response body after headers', async () => {
+  const controller = new AbortController();
+  const abortReason = new Error('caller aborted during stream');
+
+  const server = createServer((_req, res) => {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+    });
+    res.write('data: hello\n\n');
+    // Intentionally never end the response so the body stream stays open
+    // until the client aborts.
+  });
+  server.listen(0);
+  await EventEmitter.once(server, 'listening');
+  const { port } = server.address() as any;
+
+  try {
+    const fetch = createFetch({
+      getRootUrl: () => `http://localhost:${port}`,
+      retryOn: () => () => false,
+      json: false,
+    });
+
+    const response = await fetch('/sse', { signal: controller.signal });
+    const reader = response.body!.getReader();
+    const first = await reader.read();
+    expect(new TextDecoder().decode(first.value)).toContain('data: hello');
+
+    const pendingRead = reader.read();
+    controller.abort(abortReason);
+
+    await expect(pendingRead).rejects.toThrow('caller aborted during stream');
+  } finally {
+    server.close();
+  }
+});
+
 test('fetch abort cancels retry delay with caller reason', async () => {
   const controller = new AbortController();
   const abortReason = new Error('caller aborted during retry');

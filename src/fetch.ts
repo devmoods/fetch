@@ -195,23 +195,12 @@ export function createFetch({
       return request;
     };
 
-    const retryController = new AbortController();
     const requestSignal = options.signal;
-
-    const abortRetry = () => {
-      retryController.abort(requestSignal?.reason);
-    };
-
-    if (requestSignal?.aborted) {
-      retryController.abort(requestSignal.reason);
-    } else {
-      requestSignal?.addEventListener('abort', abortRetry, { once: true });
-    }
 
     const retryOn =
       options.retryOn ||
       (defaultRetryOn === _defaultRetryOn
-        ? _defaultRetryOn(retryController.signal)
+        ? _defaultRetryOn(requestSignal)
         : defaultRetryOn());
 
     return retry(async () => {
@@ -275,9 +264,7 @@ export function createFetch({
       }
 
       return response;
-    }, retryOn)().finally(() => {
-      requestSignal?.removeEventListener('abort', abortRetry);
-    });
+    }, retryOn)();
   }
 
   fetchJson.intercept = (interceptor: FetchInterceptor) => {
@@ -427,26 +414,18 @@ export async function withTimeout<T>(
     return fn(parentSignal ?? new AbortController().signal);
   }
 
-  const controller = new AbortController();
-  const { signal } = controller;
-
-  const onParentAbort = () => {
-    controller.abort(parentSignal!.reason);
-  };
-
-  if (parentSignal) {
-    parentSignal.addEventListener('abort', onParentAbort, { once: true });
-  }
-
+  const timeoutController = new AbortController();
   const timer = setTimeout(() => {
-    controller.abort(new TimeoutError(`Timed out after ${ms} ms`));
+    timeoutController.abort(new TimeoutError(`Timed out after ${ms} ms`));
   }, ms);
+  const signal = parentSignal
+    ? AbortSignal.any([parentSignal, timeoutController.signal])
+    : timeoutController.signal;
 
   try {
     return await fn(signal);
   } finally {
     clearTimeout(timer);
-    parentSignal?.removeEventListener('abort', onParentAbort);
   }
 }
 
