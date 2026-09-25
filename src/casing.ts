@@ -51,12 +51,7 @@ type _SnakeToCamelCase<S extends string> = S extends `${infer T}_${infer U}`
   : S;
 
 export type SnakeToCamelCase<T> = T extends
-  | boolean
-  | number
-  | null
-  | undefined
-  | Date
-  | RegExp
+  boolean | number | null | undefined | Date | RegExp
   ? T
   : T extends [infer A, infer B]
     ? [SnakeToCamelCase<A>, SnakeToCamelCase<B>]
@@ -73,9 +68,9 @@ export type SnakeToCamelCase<T> = T extends
           ? Array<SnakeToCamelCase<U>>
           : T extends Record<string, any>
             ? {
-                [K in keyof T as _SnakeToCamelCase<
-                  K & string
-                >]: SnakeToCamelCase<T[K]>;
+                [
+                  K in keyof T as _SnakeToCamelCase<K & string>
+                ]: SnakeToCamelCase<T[K]>;
               }
             : T;
 
@@ -86,12 +81,7 @@ type _CamelToSnakeCase<S extends string> = S extends `${infer T}${infer U}`
   : S;
 
 export type CamelToSnakeCase<T> = T extends
-  | boolean
-  | number
-  | null
-  | undefined
-  | Date
-  | RegExp
+  boolean | number | null | undefined | Date | RegExp
   ? T
   : T extends [infer A, infer B]
     ? [CamelToSnakeCase<A>, CamelToSnakeCase<B>]
@@ -108,8 +98,8 @@ export type CamelToSnakeCase<T> = T extends
           ? Array<CamelToSnakeCase<U>>
           : T extends Record<string, any>
             ? {
-                [K in keyof T as _CamelToSnakeCase<
-                  K & string
-                >]: CamelToSnakeCase<T[K]>;
+                [
+                  K in keyof T as _CamelToSnakeCase<K & string>
+                ]: CamelToSnakeCase<T[K]>;
               }
             : T;
