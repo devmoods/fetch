@@ -10,7 +10,7 @@
     "url": "https://github.com/devmoods/fetch.git"
   },
   "version": "4.3.1",
-  "packageManager": "pnpm@12.4.1",
+  "packageManager": "pnpm@12.16.1",
   "main": "dist/fetch.cjs.js",
   "module": "dist/fetch.js",
   "types": "dist/fetch.d.ts",
@@ -28,17 +28,17 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
-    "@types/node": "^26.6.2",
-    "@vitest/coverage-v8": "^5.0.1",
-    "arktype": "^2.2.3",
+    "@types/node": "^26.6.6",
+    "@vitest/coverage-v8": "^5.1.0",
+    "arktype": "^2.2.9",
     "esbuild": "^0.28.2",
-    "prettier": "^3.9.9",
-    "rollup": "^4.63.4",
+    "prettier": "^3.9.10",
+    "rollup": "^4.68.2",
     "rollup-plugin-dts": "^6.5.1",
     "rollup-plugin-esbuild": "^6.2.1",
     "ts-node": "^10.9.2",
     "typescript": "^6.0.3",
-    "vitest": "^5.0.1"
+    "vitest": "^5.1.0"
   },
   "engines": {
     "node": ">=22.0.0"
