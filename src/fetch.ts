@@ -397,7 +397,43 @@ export function timeout(ms = 1000, options: { signal?: AbortSignal } = {}) {
 }
 
 /**
- * Reject a promise after a given number of milliseconds.
+ * Settle with `fn`, or reject with the reason of the signal if it is aborted first.
+ */
+async function raceAbort<T>(
+  fn: (signal: AbortSignal) => Promise<T>,
+  signal: AbortSignal,
+) {
+  let onAbort!: () => void;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason);
+  });
+
+  try {
+    const promise = fn(signal);
+
+    // Listen after `fn` is called, so `fn` can reject first with its own error.
+    signal.addEventListener('abort', onAbort);
+    if (signal.aborted) {
+      onAbort();
+    }
+
+    return await Promise.race([promise, aborted]);
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+}
+
+// Longer delays overflow in `setTimeout`, and fire at once.
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+
+/**
+ * Reject a promise after a given number of milliseconds, or when
+ * `options.signal` is aborted.
+ *
+ * The signal given to `fn` is aborted too, so `fn` can stop its work,
+ * but `withTimeout` does not wait for it.
+ *
+ * `ms <= 0` and `Infinity` mean no time limit.
  */
 export async function withTimeout<T>(
   fn: (signal: AbortSignal) => Promise<T>,
@@ -411,19 +447,24 @@ export async function withTimeout<T>(
   }
 
   if (ms <= 0 || !Number.isFinite(ms)) {
-    return fn(parentSignal ?? new AbortController().signal);
+    return parentSignal
+      ? raceAbort(fn, parentSignal)
+      : fn(new AbortController().signal);
   }
 
   const timeoutController = new AbortController();
-  const timer = setTimeout(() => {
-    timeoutController.abort(new TimeoutError(`Timed out after ${ms} ms`));
-  }, ms);
+  const timer = setTimeout(
+    () => {
+      timeoutController.abort(new TimeoutError(`Timed out after ${ms} ms`));
+    },
+    Math.min(ms, MAX_TIMEOUT_MS),
+  );
   const signal = parentSignal
     ? AbortSignal.any([parentSignal, timeoutController.signal])
     : timeoutController.signal;
 
   try {
-    return await fn(signal);
+    return await raceAbort(fn, signal);
   } finally {
     clearTimeout(timer);
   }
