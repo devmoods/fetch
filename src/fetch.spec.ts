@@ -742,6 +742,120 @@ test('withTimeout throws immediately if signal is already aborted', async () => 
   ).rejects.toThrow('pre-aborted');
 });
 
+test('withTimeout times out when fn ignores the signal', async () => {
+  let signal!: AbortSignal;
+
+  const error = await withTimeout((s) => {
+    signal = s;
+    return delay(200).then(() => 'task done');
+  }, 20).catch((e) => e);
+
+  expect(error).toBeInstanceOf(TimeoutError);
+  expect(signal.reason).toBe(error);
+});
+
+test.each([500, 0, Infinity])(
+  'withTimeout(fn, %s) rejects with the reason of the parent signal when fn ignores it',
+  async (ms) => {
+    const controller = new AbortController();
+    const reason = new Error('parent aborted');
+    setTimeout(() => controller.abort(reason), 20);
+
+    await expect(
+      withTimeout(() => delay(200), ms, { signal: controller.signal }),
+    ).rejects.toBe(reason);
+  },
+);
+
+test('withTimeout rejects when the parent signal is aborted inside fn', async () => {
+  const controller = new AbortController();
+  const reason = new Error('parent aborted');
+
+  await expect(
+    withTimeout(
+      () => {
+        controller.abort(reason);
+        return delay(200);
+      },
+      500,
+      { signal: controller.signal },
+    ),
+  ).rejects.toBe(reason);
+});
+
+test('withTimeout lets fn reject with its own error on abort', async () => {
+  const error = new Error('own error');
+
+  await expect(
+    withTimeout(
+      (signal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(error));
+        }),
+      20,
+    ),
+  ).rejects.toBe(error);
+});
+
+test('withTimeout handles a late rejection from fn', async () => {
+  const onUnhandled = vi.fn();
+  process.on('unhandledRejection', onUnhandled);
+
+  try {
+    await expect(
+      withTimeout(async () => {
+        await delay(40);
+        throw new Error('late');
+      }, 10),
+    ).rejects.toThrow(TimeoutError);
+
+    await delay(60);
+    expect(onUnhandled).not.toHaveBeenCalled();
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+});
+
+test.each([500, 0])(
+  'withTimeout(fn, %s) removes timers and listeners when done',
+  async (ms) => {
+    vi.useFakeTimers();
+
+    try {
+      const { signal } = new AbortController();
+      const added = vi.spyOn(AbortSignal.prototype, 'addEventListener');
+      const removed = vi.spyOn(AbortSignal.prototype, 'removeEventListener');
+
+      await withTimeout(async () => 'ok', ms, { signal });
+      await expect(
+        withTimeout(
+          () => {
+            throw new Error('sync');
+          },
+          ms,
+          { signal },
+        ),
+      ).rejects.toThrow('sync');
+
+      const listeners = added.mock.calls.map(([, listener]) => listener);
+      expect(listeners).toHaveLength(1);
+      expect(removed.mock.calls.map(([, listener]) => listener)).toContain(
+        listeners[0],
+      );
+      expect(vi.getTimerCount()).toEqual(0);
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  },
+);
+
+test('withTimeout supports limits above the setTimeout maximum', async () => {
+  await expect(
+    withTimeout(() => delay(50).then(() => 'ok'), 2 ** 31),
+  ).resolves.toEqual('ok');
+});
+
 test('delay rejects immediately if signal is already aborted', async () => {
   const controller = new AbortController();
   const reason = new Error('pre-aborted');

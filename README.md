@@ -199,6 +199,8 @@ await withTimeout(
 );
 ```
 
+`withTimeout` rejects with `TimeoutError` when the time is out, or with the abort reason when `signal` is aborted, also when the function ignores its `signal`. It does not wait for the function to clean up. Use the `signal` to stop the work, or it continues in the background. A limit of `0` or `Infinity` means no time limit.
+
 ## Errors
 
 - `HttpError`: response status is outside expected success range
