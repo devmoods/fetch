@@ -659,6 +659,16 @@ test('fetch() async transform', async () => {
 
   // TypeScript can not infer a mix of different types, also when all of them
   // are promises, unless the function is `async`.
+  await fetch('/api', {
+    // @ts-expect-error a promise and another type
+    transform: (d: Raw) => (d.first_name ? Promise.resolve(1) : 'a'),
+  });
+  await fetch('/api', {
+    // @ts-expect-error promises of different types
+    transform: (d: Raw) =>
+      d.first_name ? Promise.resolve(1) : Promise.resolve('a'),
+  });
+
   const mixed = [
     await fetch('/api', {
       transform: async (d: Raw) =>
