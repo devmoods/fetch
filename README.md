@@ -62,6 +62,8 @@ fetch.intercept({
 
 `fetch.intercept(...)` returns an unsubscribe function you can call to remove the interceptor.
 
+With JSON parsing on, use `response.jsonData` in response interceptors. Do not read the body of an error response there. The body can be broken, and then the read hides the `HttpError` or hangs.
+
 ## Per-request Overrides
 
 You can override client defaults for each request:
