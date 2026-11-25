@@ -213,11 +213,13 @@ export function createFetch({
         ? _defaultRetryOn(requestSignal)
         : defaultRetryOn());
 
+    const method = options.method ?? defaultOptions.method ?? 'GET';
+    const isSafeMethod = /^(get|head)$/i.test(method);
     let isAnswered = false;
 
     const shouldRetry: RetryOn = (error) => {
       // A stream can only be sent once, an aborted request must stop, and
-      // the server must not get a request again that it has handled.
+      // the server must not get e.g. a POST again that it has handled.
       if (isStream(options.body) || requestSignal?.aborted || isAnswered) {
         return false;
       }
@@ -279,7 +281,7 @@ export function createFetch({
           if (!isSuccess(answer)) {
             return { response: answer };
           }
-          isAnswered = true;
+          isAnswered = !isSafeMethod;
         }
         throw error;
       });

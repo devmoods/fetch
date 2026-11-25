@@ -1245,3 +1245,37 @@ test('transform.response keeps its `this`', async () => {
   const response = await fetch('http://x.test', { transform: new Transform() });
   expect(response.jsonData).toEqual({ x: 1 });
 });
+
+test.each([
+  [undefined, undefined],
+  ['get', undefined],
+  [undefined, 'GET'],
+])(
+  'GET is retried when the body stalls, method=%s, client method=%s',
+  { timeout: 3000 },
+  async (method, clientMethod) => {
+    const onRequest = vi.fn();
+    const url = await serve((_: any, res: any) => {
+      onRequest();
+      res.writeHead(200);
+      if (onRequest.mock.calls.length === 1) {
+        res.write('{"a":');
+      } else {
+        res.end('{"a":1}');
+      }
+    });
+    const fetch = createFetch({
+      method: clientMethod,
+      timeout: 200,
+      retryOn: () =>
+        createRetryOn({
+          max: 3,
+          isRetriable: (error) => error instanceof TimeoutError,
+          getDelay: () => 0,
+        }),
+    });
+
+    expect((await fetch(url, { method })).jsonData).toEqual({ a: 1 });
+    expect(onRequest).toHaveBeenCalledTimes(2);
+  },
+);

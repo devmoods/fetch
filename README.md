@@ -204,7 +204,7 @@ await withTimeout(
 ## Errors
 
 - `HttpError`: response status is outside expected success range
-- `TimeoutError`: request timed out. With JSON parsing on, the time limit includes reading the body. A request is not retried when a success status has arrived but the body can not be read
+- `TimeoutError`: request timed out. With JSON parsing on, the time limit includes reading the body. Only `GET` and `HEAD` are retried when a success status has arrived but the body can not be read
 - `ValidationError`: schema validation failed
 
 ## License
