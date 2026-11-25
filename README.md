@@ -104,7 +104,7 @@ await fetch('/users', {
 
 ## Schema Validation (Standard Schema)
 
-Validation runs after transform, using any Standard Schema compatible library (for example [ArkType](https://arktype.io/) or [Zod](https://zod.dev/)).
+Validation runs on success responses, after transform, using any Standard Schema compatible library (for example [ArkType](https://arktype.io/) or [Zod](https://zod.dev/)).
 
 ```typescript
 import { type } from 'arktype';
@@ -204,7 +204,7 @@ await withTimeout(
 ## Errors
 
 - `HttpError`: response status is outside expected success range
-- `TimeoutError`: request timed out
+- `TimeoutError`: request timed out. With JSON parsing on, the time limit includes reading the body
 - `ValidationError`: schema validation failed
 
 ## License

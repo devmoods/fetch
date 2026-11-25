@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, expectTypeOf, test } from 'vitest';
 
 import {
   CamelToSnakeCase,
@@ -115,4 +115,59 @@ test('tuples', () => {
   const identifier: [number, string, number] = actual.tupleIdentifier;
 
   expect(identifier).toEqual(expected.tupleIdentifier);
+});
+
+test('trailing _', () =>
+  expect(snakeToCamelCase({ foo_: 1 })).toEqual({ foo: 1 }));
+
+test('bigint', () => expect(snakeToCamelCase({ a: 1n })).toEqual({ a: 1n }));
+
+test('Map', () =>
+  expect(snakeToCamelCase({ a: new Map([[1, 2]]) } as any)).toEqual({
+    a: new Map([[1, 2]]),
+  }));
+
+test('__proto__', () => {
+  const r: any = camelToSnakeCase(JSON.parse('{"__proto__":{"admin":true}}'));
+  expect(r.admin).toBe(undefined);
+});
+
+test('roundtrip å', () =>
+  expect(camelToSnakeCase(snakeToCamelCase({ foo_år: 1 }))).toEqual({
+    foo_år: 1,
+  }));
+
+test('types match the runtime keys', () => {
+  const camel = snakeToCamelCase({
+    _id: 1,
+    'foo-bar': 1,
+    FooBaz: 1,
+    a__b: 1,
+    1: 1,
+  } as const);
+  expect(Object.keys(camel)).toEqual(['1', 'id', 'fooBar', 'fooBaz', 'aB']);
+  expectTypeOf<keyof typeof camel>().toEqualTypeOf<
+    1 | 'id' | 'fooBar' | 'fooBaz' | 'aB'
+  >();
+
+  const snake = camelToSnakeCase({
+    a0: 1,
+    user_name: 1,
+    FooBar: 1,
+    1: 1,
+  } as const);
+  expect(Object.keys(snake)).toEqual(['1', 'a0', 'user_name', 'foo_bar']);
+  expectTypeOf<keyof typeof snake>().toEqualTypeOf<
+    1 | 'a0' | 'user_name' | 'foo_bar'
+  >();
+
+  expectTypeOf<SnakeToCamelCase<readonly { b_c: 1 }[]>>().toEqualTypeOf<
+    readonly { bC: 1 }[]
+  >();
+  expectTypeOf<SnakeToCamelCase<Record<string, { b_c?: 1 }>>>().toEqualTypeOf<
+    Record<string, { bC?: 1 }>
+  >();
+  expectTypeOf<CamelToSnakeCase<[1, 2, 3, 4, { bC: 1 }]>>().toEqualTypeOf<
+    [1, 2, 3, 4, { b_c: 1 }]
+  >();
 });
