@@ -197,7 +197,7 @@ export function createFetch({
       return new Request(`${rootUrl}${url}`, {
         credentials: 'include',
         ...defaultOptions,
-        ...options,
+        ...omitUndefined(options),
         headers,
         signal,
       });
@@ -344,6 +344,15 @@ export function createFetch({
 
 function isSuccess(response: Response) {
   return response.status >= 200 && response.status < 400;
+}
+
+/**
+ * Remove keys that are `undefined`, so they do not override defaults in a spread.
+ */
+function omitUndefined<T extends object>(obj: T) {
+  return Object.fromEntries(
+    Object.entries(obj).filter(([, value]) => value !== undefined),
+  ) as Partial<T>;
 }
 
 function isStream(body: unknown) {

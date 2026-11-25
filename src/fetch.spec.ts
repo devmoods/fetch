@@ -1390,3 +1390,36 @@ test.each([
     expect(onRequest).toHaveBeenCalledTimes(2);
   },
 );
+
+test('undefined in request options keeps the client defaults', async () => {
+  let request!: Request;
+  const onRequest = async (input: any) => {
+    request = input;
+    return json(1);
+  };
+
+  const fetch = createFetch({ fetch: onRequest });
+  await fetch('http://x.test', { credentials: undefined });
+  expect(request.credentials).toBe('include');
+
+  const post = createFetch({ fetch: onRequest, method: 'POST', body: '{}' });
+  await post('http://x.test', { method: undefined, body: undefined });
+  expect(request.method).toBe('POST');
+  expect(await request.text()).toBe('{}');
+});
+
+test('null in request options removes the client default', async () => {
+  let request!: Request;
+  const fetch = createFetch({
+    fetch: async (input: any) => {
+      request = input;
+      return json(1);
+    },
+    method: 'POST',
+    body: '{}',
+  });
+
+  await fetch('http://x.test', { method: 'GET', body: null });
+  expect(request.method).toBe('GET');
+  expect(request.body).toBe(null);
+});
