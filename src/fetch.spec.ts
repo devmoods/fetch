@@ -963,6 +963,127 @@ describe('without AbortSignal.any', () => {
   });
 });
 
+describe('without signal.reason', () => {
+  const originalReason = Object.getOwnPropertyDescriptor(
+    AbortSignal.prototype,
+    'reason',
+  )!;
+  const originalAny = AbortSignal.any;
+
+  beforeEach(() => {
+    Object.defineProperty(AbortSignal.prototype, 'reason', {
+      configurable: true,
+      get: () => undefined,
+    });
+  });
+
+  afterEach(() => {
+    Object.defineProperty(AbortSignal.prototype, 'reason', originalReason);
+    AbortSignal.any = originalAny;
+  });
+
+  test('delay', async () => {
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    const pending = delay(200, { signal });
+    controller.abort();
+
+    await expect(pending).rejects.toEqual(new Error('Aborted'));
+    await expect(delay(200, { signal })).rejects.toEqual(new Error('Aborted'));
+  });
+
+  test('timeout() times out', async () => {
+    await expect(timeout(10).start()).rejects.toThrow(TimeoutError);
+  });
+
+  test('timeout() parent abort', async () => {
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    const pending = timeout(200, { signal }).start();
+    controller.abort();
+
+    await expect(pending).rejects.toEqual(new Error('Aborted'));
+    await expect(timeout(200, { signal }).start()).rejects.toEqual(
+      new Error('Aborted'),
+    );
+  });
+
+  test.each([true, false])(
+    'withTimeout times out, AbortSignal.any=%s',
+    async (hasAny) => {
+      if (!hasAny) {
+        // @ts-ignore
+        delete AbortSignal.any;
+      }
+      const { signal } = new AbortController();
+
+      for (const options of [{}, { signal }]) {
+        await expect(
+          withTimeout(() => delay(200), 10, options),
+        ).rejects.toThrow(TimeoutError);
+        // `delay` rejects first here.
+        await expect(
+          withTimeout((signal) => delay(200, { signal }), 10, options),
+        ).rejects.toThrow(TimeoutError);
+      }
+    },
+  );
+
+  test.each([500, 0])('withTimeout parent abort, ms=%s', async (ms) => {
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    const pending = withTimeout(() => delay(200), ms, { signal });
+    controller.abort();
+
+    await expect(pending).rejects.toEqual(new Error('Aborted'));
+    await expect(withTimeout(() => delay(200), ms, { signal })).rejects.toThrow(
+      'Aborted',
+    );
+  });
+
+  test('withTimeout uses the reason of the parent signal', async () => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const reason = new Error('parent aborted');
+
+    const pending = withTimeout(() => delay(200), 500, { signal });
+    Object.defineProperty(signal, 'reason', { value: reason });
+    controller.abort();
+
+    await expect(pending).rejects.toBe(reason);
+  });
+
+  test('fetch retries a timeout by default', async () => {
+    const onRequest = vi.fn();
+    const { getRootUrl } = await createMockEndpoint(async () => {
+      onRequest();
+      await delay(onRequest.mock.calls.length === 1 ? 500 : 0);
+      return [200, { ok: true }];
+    });
+    const fetch = createFetch({ getRootUrl, timeout: 200 });
+
+    const response = await fetch('/api');
+    expect(response.jsonData).toEqual({ ok: true });
+    expect(onRequest).toHaveBeenCalledTimes(2);
+  });
+
+  test('fetch abort', async () => {
+    const { getRootUrl } = await createMockEndpoint(async () => {
+      await delay(200);
+      return [200, { ok: true }];
+    });
+    const fetch = createFetch({ getRootUrl, timeout: 1000 });
+    const controller = new AbortController();
+
+    const pending = fetch('/api', { signal: controller.signal });
+    setTimeout(() => controller.abort(), 20);
+    await expect(pending).rejects.toEqual(new Error('Aborted'));
+  });
+});
+
 test('withTimeout supports limits above the setTimeout maximum', async () => {
   await expect(
     withTimeout(() => delay(50).then(() => 'ok'), 2 ** 31),
