@@ -622,6 +622,69 @@ test('fetch() transform request and response', async () => {
   ).resolves.toEqual([{ fooBar: 'john' }]);
 });
 
+test('fetch() async transform', async () => {
+  type Raw = { first_name: string };
+  type User = { n: string };
+
+  const { getRootUrl } = await createMockEndpoint(async () => [
+    200,
+    { first_name: 'john' },
+  ]);
+
+  const fetch = createFetch({ getRootUrl });
+  const transform = async (d: Raw) => ({ n: d.first_name });
+  const schema = type({ n: 'string' });
+
+  const responses = [
+    await fetch('/api', { transform }),
+    await fetch('/api', { transform: { response: transform } }),
+    await fetch('/api', { transform, schema }),
+    await fetch<Raw, any, User>('/api', { transform }),
+    await fetch<Raw, any, Promise<User>>('/api', { transform }),
+    await fetch('/api', {
+      transform: (d: Raw): PromiseLike<User> => transform(d),
+    }),
+  ] as const;
+
+  expectTypeOf(responses[0].jsonData).toEqualTypeOf<User | undefined>();
+  expectTypeOf(responses[1].jsonData).toEqualTypeOf<User | undefined>();
+  expectTypeOf(responses[2].jsonData).toEqualTypeOf<User | undefined>();
+  expectTypeOf(responses[3].jsonData).toEqualTypeOf<User | undefined>();
+  expectTypeOf(responses[4].jsonData).toEqualTypeOf<User | undefined>();
+  expectTypeOf(responses[5].jsonData).toEqualTypeOf<User | undefined>();
+
+  for (const response of responses) {
+    expect(response.jsonData).toEqual({ n: 'john' });
+  }
+
+  const mixed = await fetch('/api', {
+    transform: (d: Raw) => (d.first_name ? Promise.resolve(1) : ('a' as const)),
+  });
+
+  expectTypeOf(mixed.jsonData).toEqualTypeOf<number | 'a' | undefined>();
+  expect(mixed.jsonData).toEqual(1);
+
+  // @ts-expect-error the schema does not match the transformed data
+  const invalid = fetch('/api', { schema, transform: async () => ({ m: 1 }) });
+  await expect(invalid).rejects.toThrow(ValidationError);
+});
+
+test('fetch() in a generic function', async () => {
+  const { getRootUrl } = await createMockEndpoint(async () => [200, 1]);
+  const fetch = createFetch({ getRootUrl });
+
+  const get = async <T>(url: string): Promise<T | undefined> =>
+    (await fetch<T>(url)).jsonData;
+
+  const map = async <T, U>(
+    url: string,
+    transform: (data: T) => Promise<U>,
+  ): Promise<U | undefined> => (await fetch(url, { transform })).jsonData;
+
+  expect(await get<number>('/api')).toEqual(1);
+  expect(await map('/api', async (x: number) => x + 1)).toEqual(2);
+});
+
 test('fetch() schema', async () => {
   const { getRootUrl } = await createMockEndpoint(async () => {
     await delay(20);

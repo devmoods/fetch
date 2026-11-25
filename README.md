@@ -94,6 +94,8 @@ const response = await fetch('/users');
 console.log(response.jsonData);
 ```
 
+A transform can be async. `jsonData` gets the awaited type.
+
 You can also provide a per-request transform:
 
 ```typescript

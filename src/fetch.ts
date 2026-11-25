@@ -8,6 +8,15 @@ export type RetryOn = (error: Error) => Promise<boolean> | boolean;
 export type FetchImpl = typeof fetch;
 
 /**
+ * A sync or async transform.
+ *
+ * The first type is needed to infer `TResult` for functions that return e.g.
+ * `Promise<number> | string`.
+ */
+type Transform<TData, TResult> =
+  ((data: TData) => TResult) | ((data: TData) => TResult | Promise<TResult>);
+
+/**
  * Options
  */
 export interface RequestOptions<
@@ -15,7 +24,7 @@ export interface RequestOptions<
   TTransformedRequestData = TRequestData,
   TResponseData = any,
   TTransformedResponseData = TResponseData,
-  TSchema extends StandardSchemaV1<TTransformedResponseData> = any,
+  TSchema extends StandardSchemaV1<Awaited<TTransformedResponseData>> = any,
 > extends RequestInit {
   fetch?: FetchImpl;
 
@@ -45,14 +54,14 @@ export interface RequestOptions<
   /**
    * Transform the response data into something else.
    *
-   * This will be run *before* `schema` validation.
+   * This will be run *before* `schema` validation. A promise is awaited.
    */
   transform?:
-    | ((data: TResponseData) => TTransformedResponseData)
+    | Transform<TResponseData, TTransformedResponseData>
     | {
         // Will possibly be added in the future.
         request?: never;
-        response?: (data: TResponseData) => TTransformedResponseData;
+        response?: Transform<TResponseData, TTransformedResponseData>;
       };
 }
 
@@ -155,8 +164,8 @@ export function createFetch({
     TRequestData = any,
     TTransformedResponseData = TResponseData,
     TTransformedRequestData = TRequestData,
-    TSchema extends StandardSchemaV1<TTransformedResponseData, any> =
-      StandardSchemaV1<TTransformedResponseData>,
+    TSchema extends StandardSchemaV1<Awaited<TTransformedResponseData>, any> =
+      StandardSchemaV1<Awaited<TTransformedResponseData>>,
   >(
     url: string,
     options: RequestOptions<
@@ -167,7 +176,9 @@ export function createFetch({
       TSchema
     > = {},
   ) {
-    type TResponse = HttpResponse<StandardSchemaV1.InferOutput<TSchema>>;
+    type TResponse = HttpResponse<
+      Awaited<StandardSchemaV1.InferOutput<TSchema>>
+    >;
     type Result = { response: TResponse; text?: string };
 
     const useJson = options.json ?? defaultUseJson;
