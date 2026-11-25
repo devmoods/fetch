@@ -372,6 +372,13 @@ test('HttpError has correct name and message', async () => {
   expect(error.message).toMatch(/http:\/\/localhost/);
 });
 
+test('HttpError does not need a type argument', () => {
+  const error: HttpError = new HttpError(new Response(null, { status: 404 }));
+
+  expectTypeOf(error).toEqualTypeOf<HttpError<any>>();
+  expectTypeOf(error.response.jsonData).toBeAny();
+});
+
 test('createRetryOn', async () => {
   const retryOn = createRetryOn({
     max: 2,
