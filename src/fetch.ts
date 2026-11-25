@@ -9,12 +9,10 @@ export type FetchImpl = typeof fetch;
 
 /**
  * A sync or async transform.
- *
- * The first type is needed to infer `TResult` for functions that return e.g.
- * `Promise<number> | string`.
  */
-type Transform<TData, TResult> =
-  ((data: TData) => TResult) | ((data: TData) => TResult | Promise<TResult>);
+type Transform<TData, TResult> = (
+  data: TData,
+) => TResult | PromiseLike<TResult>;
 
 /**
  * Options
@@ -24,7 +22,7 @@ export interface RequestOptions<
   TTransformedRequestData = TRequestData,
   TResponseData = any,
   TTransformedResponseData = TResponseData,
-  TSchema extends StandardSchemaV1<Awaited<TTransformedResponseData>> = any,
+  TSchema extends StandardSchemaV1<TTransformedResponseData> = any,
 > extends RequestInit {
   fetch?: FetchImpl;
 
@@ -164,8 +162,8 @@ export function createFetch({
     TRequestData = any,
     TTransformedResponseData = TResponseData,
     TTransformedRequestData = TRequestData,
-    TSchema extends StandardSchemaV1<Awaited<TTransformedResponseData>, any> =
-      StandardSchemaV1<Awaited<TTransformedResponseData>>,
+    TSchema extends StandardSchemaV1<TTransformedResponseData, any> =
+      StandardSchemaV1<TTransformedResponseData>,
   >(
     url: string,
     options: RequestOptions<
@@ -176,9 +174,7 @@ export function createFetch({
       TSchema
     > = {},
   ) {
-    type TResponse = HttpResponse<
-      Awaited<StandardSchemaV1.InferOutput<TSchema>>
-    >;
+    type TResponse = HttpResponse<StandardSchemaV1.InferOutput<TSchema>>;
     type Result = { response: TResponse; text?: string };
 
     const useJson = options.json ?? defaultUseJson;

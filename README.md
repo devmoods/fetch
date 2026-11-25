@@ -94,7 +94,7 @@ const response = await fetch('/users');
 console.log(response.jsonData);
 ```
 
-A transform can be async. `jsonData` gets the awaited type.
+A transform can be async. A per-request transform also gives `jsonData` its awaited type.
 
 You can also provide a per-request transform:
 
