@@ -118,6 +118,13 @@ export interface FetchClientOptions extends Omit<
 // collected, so keep the request as long as the body.
 const requestOfBody = new WeakMap<ReadableStream, Request>();
 
+// Some older runtimes do not set `signal.reason`, so keep the `TimeoutError` of
+// a signal here too.
+const timeoutErrors = new WeakMap<AbortSignal, TimeoutError>();
+
+// The signal that may have aborted a signal.
+const parentSignals = new WeakMap<AbortSignal, AbortSignal>();
+
 const _defaultRetryOn = (signal?: AbortSignal | null) =>
   createRetryOn({
     max: 5,
@@ -370,6 +377,18 @@ export function createFetch({
   return fetchJson;
 }
 
+/**
+ * Get the reason of an aborted signal, also in runtimes without `signal.reason`.
+ */
+function getAbortReason(signal: AbortSignal): unknown {
+  const parentSignal = parentSignals.get(signal);
+  return (
+    signal.reason ??
+    timeoutErrors.get(signal) ??
+    (parentSignal ? getAbortReason(parentSignal) : new Error('Aborted'))
+  );
+}
+
 function isSuccess(response: Response) {
   return response.status >= 200 && response.status < 400;
 }
@@ -454,6 +473,10 @@ export function timeout(ms = 1000, options: { signal?: AbortSignal } = {}) {
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
   let onAbort: (() => void) | undefined;
 
+  if (signal) {
+    parentSignals.set(controller.signal, signal);
+  }
+
   const clear = () => {
     if (timeoutId !== undefined) {
       clearTimeout(timeoutId);
@@ -488,7 +511,7 @@ export function timeout(ms = 1000, options: { signal?: AbortSignal } = {}) {
       listen();
 
       return new Promise<never>((_, reject) => {
-        onAbort = () => reject(controller.signal.reason);
+        onAbort = () => reject(getAbortReason(controller.signal));
 
         if (controller.signal.aborted) {
           onAbort();
@@ -501,7 +524,9 @@ export function timeout(ms = 1000, options: { signal?: AbortSignal } = {}) {
           () => {
             timeoutId = undefined;
             signal?.removeEventListener('abort', abort);
-            controller.abort(new TimeoutError('Timeout'));
+            const error = new TimeoutError('Timeout');
+            timeoutErrors.set(controller.signal, error);
+            controller.abort(error);
           },
           Math.min(ms, MAX_TIMEOUT_MS),
         );
@@ -520,7 +545,7 @@ async function raceAbort<T>(
 ) {
   let onAbort!: () => void;
   const aborted = new Promise<never>((_, reject) => {
-    onAbort = () => reject(signal.reason);
+    onAbort = () => reject(getAbortReason(signal));
   });
 
   try {
@@ -555,7 +580,7 @@ export async function withTimeout<T>(
   const parentSignal = options.signal;
 
   if (parentSignal?.aborted) {
-    throw parentSignal.reason;
+    throw getAbortReason(parentSignal);
   }
 
   if (ms <= 0 || !Number.isFinite(ms)) {
@@ -567,7 +592,9 @@ export async function withTimeout<T>(
   const timeoutController = new AbortController();
   const timer = setTimeout(
     () => {
-      timeoutController.abort(new TimeoutError(`Timed out after ${ms} ms`));
+      const error = new TimeoutError(`Timed out after ${ms} ms`);
+      timeoutErrors.set(signal, error);
+      timeoutController.abort(error);
     },
     Math.min(ms, MAX_TIMEOUT_MS),
   );
@@ -583,6 +610,7 @@ export async function withTimeout<T>(
     } else {
       parentSignal.addEventListener('abort', forwardAbort);
     }
+    parentSignals.set(signal, parentSignal);
   }
 
   try {
@@ -604,7 +632,7 @@ export function delay(
 
   return new Promise<void>((resolve, reject) => {
     if (signal?.aborted) {
-      reject(signal.reason);
+      reject(getAbortReason(signal));
       return;
     }
 
@@ -618,8 +646,8 @@ export function delay(
 
     const onAbort = () => {
       clearTimeout(timeoutId);
-      signal?.removeEventListener('abort', onAbort);
-      reject(signal?.reason);
+      signal!.removeEventListener('abort', onAbort);
+      reject(getAbortReason(signal!));
     };
 
     signal?.addEventListener('abort', onAbort, { once: true });
