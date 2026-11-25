@@ -78,6 +78,8 @@ await fetch('/users', {
 });
 ```
 
+`undefined` uses the client default. To send a request without the default body, use `body: null`.
+
 ## Transforms
 
 Useful when your API returns `snake_case` but your app uses `camelCase`.

@@ -218,7 +218,7 @@ export function createFetch({
 
       if (useJson) {
         headers.set('Accept', 'application/json');
-        if (options.method !== 'GET' && typeof options.body === 'string') {
+        if (method !== 'GET' && typeof body === 'string') {
           headers.set('Content-Type', 'application/json');
         }
       }
@@ -232,7 +232,7 @@ export function createFetch({
       return new Request(`${rootUrl}${url}`, {
         credentials: 'include',
         ...defaultOptions,
-        ...options,
+        ...omitUndefined(options),
         headers,
         signal,
       });
@@ -249,13 +249,15 @@ export function createFetch({
         : defaultRetryOn());
 
     const method = options.method ?? defaultOptions.method ?? 'GET';
+    const body =
+      options.body === undefined ? defaultOptions.body : options.body;
     const isSafeMethod = /^(get|head)$/i.test(method);
     let isAnswered = false;
 
     const shouldRetry: RetryOn = (error) => {
       // A stream can only be sent once, an aborted request must stop, and
       // the server must not get e.g. a POST again that it has handled.
-      if (isStream(options.body) || requestSignal?.aborted || isAnswered) {
+      if (isStream(body) || requestSignal?.aborted || isAnswered) {
         return false;
       }
 
@@ -391,6 +393,15 @@ function getAbortReason(signal: AbortSignal): unknown {
 
 function isSuccess(response: Response) {
   return response.status >= 200 && response.status < 400;
+}
+
+/**
+ * Remove keys that are `undefined`, so they do not override defaults in a spread.
+ */
+function omitUndefined<T extends object>(obj: T) {
+  return Object.fromEntries(
+    Object.entries(obj).filter(([, value]) => value !== undefined),
+  ) as Partial<T>;
 }
 
 function isStream(body: unknown) {

@@ -1361,20 +1361,28 @@ test('client signal cancels retry delay', { timeout: 1500 }, async () => {
   expect(Date.now() - t).toBeLessThan(300);
 });
 
-test('stream body keeps http error', async () => {
-  const body = new Blob(['x']).stream();
-  const f = createFetch({
-    fetch: (async (r: Request) => {
-      await r.text();
-      return json({}, 503);
-    }) as any,
-    retryOn: () =>
-      createRetryOn({ max: 3, isRetriable: () => true, getDelay: () => 0 }),
-  });
-  await expect(
-    f('http://x.test', { method: 'POST', body, duplex: 'half' } as any),
-  ).rejects.toThrow(HttpError);
-});
+test.each(['request', 'client'])(
+  'stream body in %s options keeps http error',
+  async (where) => {
+    const init = {
+      method: 'POST',
+      body: new Blob(['x']).stream(),
+      duplex: 'half',
+    } as any;
+    const f = createFetch({
+      fetch: (async (r: Request) => {
+        await r.text();
+        return json({}, 503);
+      }) as any,
+      retryOn: () =>
+        createRetryOn({ max: 3, isRetriable: () => true, getDelay: () => 0 }),
+      ...(where === 'client' ? init : {}),
+    });
+    await expect(
+      f('http://x.test', where === 'request' ? init : {}),
+    ).rejects.toThrow(HttpError);
+  },
+);
 
 test('timeout() parent abort', { timeout: 1500 }, async () => {
   const c = new AbortController();
@@ -1621,3 +1629,58 @@ test.each([
     expect(onRequest).toHaveBeenCalledTimes(2);
   },
 );
+
+test('undefined in request options keeps the client defaults', async () => {
+  let request!: Request;
+  const onRequest = async (input: any) => {
+    request = input;
+    return json(1);
+  };
+
+  const fetch = createFetch({ fetch: onRequest });
+  await fetch('http://x.test', { credentials: undefined });
+  expect(request.credentials).toBe('include');
+
+  const post = createFetch({ fetch: onRequest, method: 'POST', body: '{}' });
+  await post('http://x.test', { method: undefined, body: undefined });
+  expect(request.method).toBe('POST');
+  expect(request.headers.get('content-type')).toBe('application/json');
+  expect(await request.text()).toBe('{}');
+});
+
+test('a default string body is sent as JSON', async () => {
+  let request!: Request;
+  const onRequest = async (input: any) => {
+    request = input;
+    return json(1);
+  };
+
+  const post = createFetch({ fetch: onRequest, method: 'POST', body: '{}' });
+  await post('http://x.test');
+  expect(request.headers.get('content-type')).toBe('application/json');
+
+  const postText = createFetch({
+    fetch: onRequest,
+    method: 'POST',
+    body: 'a',
+    headers: { 'Content-Type': 'text/plain' },
+  });
+  await postText('http://x.test');
+  expect(request.headers.get('content-type')).toBe('text/plain');
+});
+
+test('null in request options removes the client default', async () => {
+  let request!: Request;
+  const fetch = createFetch({
+    fetch: async (input: any) => {
+      request = input;
+      return json(1);
+    },
+    method: 'POST',
+    body: '{}',
+  });
+
+  await fetch('http://x.test', { method: 'GET', body: null });
+  expect(request.method).toBe('GET');
+  expect(request.body).toBe(null);
+});
