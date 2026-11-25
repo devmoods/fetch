@@ -62,6 +62,8 @@ fetch.intercept({
 
 `fetch.intercept(...)` returns an unsubscribe function you can call to remove the interceptor.
 
+With JSON parsing on, use `response.jsonData` in response interceptors. Do not read the body of an error response there. The body can be broken, and then the read hides the `HttpError` or hangs.
+
 ## Per-request Overrides
 
 You can override client defaults for each request:
@@ -104,7 +106,7 @@ await fetch('/users', {
 
 ## Schema Validation (Standard Schema)
 
-Validation runs after transform, using any Standard Schema compatible library (for example [ArkType](https://arktype.io/) or [Zod](https://zod.dev/)).
+Validation runs on success responses, after transform, using any Standard Schema compatible library (for example [ArkType](https://arktype.io/) or [Zod](https://zod.dev/)).
 
 ```typescript
 import { type } from 'arktype';
@@ -166,7 +168,7 @@ await promise; // rejects with the abort reason
 
 ### Cancel retries from the same signal
 
-When you pass `signal` to a request, default retry behavior also stops immediately when the signal aborts.
+When you pass `signal` to a request, retries stop immediately when the signal aborts, also with a custom `retryOn`. Requests with a stream body are never retried.
 
 ```typescript
 const controller = new AbortController();
@@ -204,7 +206,7 @@ await withTimeout(
 ## Errors
 
 - `HttpError`: response status is outside expected success range
-- `TimeoutError`: request timed out
+- `TimeoutError`: request timed out. With JSON parsing on, the time limit includes reading the body. Only `GET` and `HEAD` are retried when a success status has arrived but the body can not be read
 - `ValidationError`: schema validation failed
 
 ## License

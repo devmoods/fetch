@@ -1,6 +1,8 @@
 import * as crypto from 'node:crypto';
 import EventEmitter from 'node:events';
 import { IncomingMessage, createServer } from 'node:http';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { expect, expectTypeOf, test, vi } from 'vitest';
 import { type } from 'arktype';
 import {
@@ -876,3 +878,404 @@ test('timeout() with already-aborted signal rejects start() immediately', async 
   await expect(start()).rejects.toThrow('pre-aborted');
   clear();
 });
+
+const json = (d: any, status = 200) =>
+  new Response(JSON.stringify(d), { status });
+async function serve(h: any) {
+  const s = createServer(h);
+  s.listen(0);
+  await EventEmitter.once(s, 'listening');
+  return `http://localhost:${(s.address() as any).port}`;
+}
+const cap = (init: any, opts: any) => {
+  let r!: Request;
+  const f = createFetch({
+    ...init,
+    fetch: async (x: any) => {
+      r = x;
+      return json({});
+    },
+  });
+  return f('http://x.test', opts).then(() => r);
+};
+
+test('Headers instance', async () => {
+  expect(
+    (await cap({}, { headers: new Headers({ 'x-a': '1' }) })).headers.get(
+      'x-a',
+    ),
+  ).toBe('1');
+});
+
+test('Headers array', async () => {
+  expect((await cap({}, { headers: [['x-a', '1']] })).headers.get('x-a')).toBe(
+    '1',
+  );
+});
+
+test('default Headers instance', async () => {
+  expect(
+    (await cap({ headers: new Headers({ 'x-a': '1' }) }, {})).headers.get(
+      'x-a',
+    ),
+  ).toBe('1');
+});
+
+test('referrerPolicy', async () => {
+  const r = await cap(
+    {},
+    { referrerPolicy: 'no-referrer', referrer: 'about:client' },
+  );
+  expect(r.referrerPolicy).toBe('no-referrer');
+});
+
+test('schema on error response', async () => {
+  const f = createFetch({ fetch: async () => json({ e: 1 }, 404) });
+  await expect(
+    f('http://x.test', { schema: type({ name: 'string' }) }),
+  ).rejects.toThrow(HttpError);
+});
+
+test('transform throws on error response', async () => {
+  const f = createFetch({ fetch: async () => json({ e: 1 }, 404) });
+  await expect(
+    f('http://x.test', { transform: (d: any) => d.items.map((x: any) => x) }),
+  ).rejects.toThrow(HttpError);
+});
+
+test('timeout while body stalls', { timeout: 1500 }, async () => {
+  const u = await serve((_: any, res: any) => {
+    res.writeHead(200);
+    res.write('{"a":');
+  });
+  await expect(
+    createFetch({ timeout: 100, retryOn: () => () => false })(u),
+  ).rejects.toThrow(TimeoutError);
+});
+
+test('abort while body stalls', { timeout: 1500 }, async () => {
+  const u = await serve((_: any, res: any) => {
+    res.writeHead(200);
+    res.write('{"a":');
+  });
+  const c = new AbortController();
+  setTimeout(() => c.abort(new Error('bye')), 100);
+  await expect(
+    createFetch({ retryOn: () => () => false })(u, { signal: c.signal }),
+  ).rejects.toThrow('bye');
+});
+
+test('connection lost in body', { timeout: 1500 }, async () => {
+  const u = await serve((_: any, res: any) => {
+    res.writeHead(200, { 'content-length': 100 });
+    res.write('{"a":');
+    setTimeout(() => res.destroy(), 50);
+  });
+  await expect(
+    createFetch({ retryOn: () => () => false })(u),
+  ).rejects.toThrow();
+});
+
+test(
+  'abort is not retried with custom retryOn',
+  { timeout: 1500 },
+  async () => {
+    const c = new AbortController();
+    const f = createFetch({
+      fetch: (async (r: Request) => {
+        await delay(10000, { signal: r.signal });
+      }) as any,
+      retryOn: () =>
+        createRetryOn({ max: 5, isRetriable: () => true, getDelay: () => 500 }),
+    });
+    setTimeout(() => c.abort(new Error('bye')), 20);
+    const t = Date.now();
+    await expect(f('http://x.test', { signal: c.signal })).rejects.toThrow(
+      'bye',
+    );
+    expect(Date.now() - t).toBeLessThan(300);
+  },
+);
+
+test('abort in custom retry delay', { timeout: 1500 }, async () => {
+  const c = new AbortController();
+  const f = createFetch({
+    fetch: async () => json({}, 503),
+    retryOn: () =>
+      createRetryOn({ max: 5, isRetriable: () => true, getDelay: () => 700 }),
+  });
+  setTimeout(() => c.abort(new Error('bye')), 20);
+  const t = Date.now();
+  await expect(f('http://x.test', { signal: c.signal })).rejects.toThrow('bye');
+  expect(Date.now() - t).toBeLessThan(300);
+});
+
+test('client signal cancels retry delay', { timeout: 1500 }, async () => {
+  const c = new AbortController();
+  const f = createFetch({ fetch: async () => json({}, 503), signal: c.signal });
+  setTimeout(() => c.abort(new Error('bye')), 20);
+  const t = Date.now();
+  await expect(f('http://x.test')).rejects.toThrow('bye');
+  expect(Date.now() - t).toBeLessThan(300);
+});
+
+test('stream body keeps http error', async () => {
+  const body = new Blob(['x']).stream();
+  const f = createFetch({
+    fetch: (async (r: Request) => {
+      await r.text();
+      return json({}, 503);
+    }) as any,
+    retryOn: () =>
+      createRetryOn({ max: 3, isRetriable: () => true, getDelay: () => 0 }),
+  });
+  await expect(
+    f('http://x.test', { method: 'POST', body, duplex: 'half' } as any),
+  ).rejects.toThrow(HttpError);
+});
+
+test('timeout() parent abort', { timeout: 1500 }, async () => {
+  const c = new AbortController();
+  const t = timeout(500, { signal: c.signal });
+  const p = t.start();
+  c.abort(new Error('bye'));
+  await expect(p).rejects.toThrow('bye');
+});
+
+test(
+  'timeout() parent abort after clear+start',
+  { timeout: 1500 },
+  async () => {
+    const c = new AbortController();
+    const t = timeout(300, { signal: c.signal });
+    t.clear();
+    const p = t.start();
+    c.abort(new Error('bye'));
+    await expect(p).rejects.toThrow('bye');
+  },
+);
+
+test('timeout(Infinity)', async () => {
+  const t = timeout(Infinity);
+  await expect(
+    Promise.race([t.start(), delay(50).then(() => 'ok')]).finally(t.clear),
+  ).resolves.toBe('ok');
+});
+
+test('delay(2**31)', async () => {
+  const c = new AbortController();
+  await expect(
+    Promise.race([
+      delay(2 ** 31, { signal: c.signal }),
+      delay(50).then(() => 'ok'),
+    ]),
+  ).resolves.toBe('ok');
+});
+
+test('delay non-Error reason', async () => {
+  const c = new AbortController();
+  c.abort('why');
+  await expect(delay(10, { signal: c.signal })).rejects.toBe('why');
+});
+
+test('interceptor removed while running', async () => {
+  const f = createFetch({ fetch: async () => json({}) });
+  const off = f.intercept({ request: () => off() });
+  const second = vi.fn();
+  f.intercept({ request: second });
+  await f('http://x.test');
+  expect(second).toHaveBeenCalledOnce();
+});
+
+test.each([0, 5000])(
+  'abort of a stream works after GC, timeout=%s',
+  { timeout: 3000 },
+  async (timeout) => {
+    setFlagsFromString('--expose-gc');
+    const gc = runInNewContext('gc');
+    const url = await serve((_: any, res: any) => {
+      res.writeHead(200);
+      res.write('x');
+    });
+    const c = new AbortController();
+    const fetch = createFetch({ json: false, timeout });
+    const reader = (await fetch(url, { signal: c.signal })).body!.getReader();
+    await reader.read();
+    const pending = reader.read();
+    for (let i = 0; i < 5; i++) {
+      await delay(20);
+      gc();
+    }
+    c.abort(new Error('bye'));
+    await expect(pending).rejects.toThrow('bye');
+  },
+);
+
+test('lost connection on an error response gives HttpError', async () => {
+  const url = await serve((_: any, res: any) => {
+    res.writeHead(500, { 'content-length': 100 });
+    res.write('{');
+    setTimeout(() => res.destroy(), 20);
+  });
+  const error = await createFetch()(url).catch((e) => e);
+  expect(error).toBeInstanceOf(HttpError);
+  expect(error.response.jsonData).toBe(undefined);
+});
+
+test('a transform that throws on a success response rejects', async () => {
+  const f = createFetch({ fetch: async () => json({}) });
+  await expect(
+    f('http://x.test', {
+      transform: () => {
+        throw new Error('bad');
+      },
+    }),
+  ).rejects.toThrow('bad');
+});
+
+test('a body that is not JSON gives no jsonData', async () => {
+  const f = createFetch({ fetch: async () => new Response('<html>') });
+  expect((await f('http://x.test')).jsonData).toBe(undefined);
+});
+
+test('signal: null on a request ignores the client signal', async () => {
+  const f = createFetch({
+    fetch: async () => json({}),
+    signal: AbortSignal.abort(),
+  });
+  await expect(f('http://x.test')).rejects.toThrow();
+  await expect(f('http://x.test', { signal: null })).resolves.toBeDefined();
+});
+
+test('abort of a request in flight works after GC', async () => {
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc');
+  const onAbort = vi.fn();
+  const fetch = createFetch({
+    fetch: (request) =>
+      new Promise((_resolve, reject) => {
+        const { signal } = request as Request;
+        signal.addEventListener('abort', () => {
+          onAbort();
+          reject(signal.reason);
+        });
+      }),
+  });
+
+  const controller = new AbortController();
+  const pending = fetch('http://x.test', { signal: controller.signal });
+
+  for (let i = 0; i < 4; i++) {
+    await delay(20);
+    gc();
+  }
+
+  controller.abort(new Error('bye'));
+  await expect(pending).rejects.toThrow('bye');
+  expect(onAbort).toHaveBeenCalledOnce();
+});
+
+test.each([
+  ['stalls', () => {}],
+  ['loses connection', (res: any) => setTimeout(() => res.destroy(), 20)],
+])(
+  'an answered POST is not sent again when its body %s',
+  { timeout: 3000 },
+  async (_name, onBody) => {
+    const onRequest = vi.fn();
+    const url = await serve((_: any, res: any) => {
+      onRequest();
+      res.writeHead(201, { 'content-length': 100 });
+      res.write('{"a":');
+      onBody(res);
+    });
+    const fetch = createFetch({
+      timeout: 200,
+      retryOn: () =>
+        createRetryOn({ max: 3, isRetriable: () => true, getDelay: () => 0 }),
+    });
+
+    await expect(fetch(url, { method: 'POST', body: '{}' })).rejects.toThrow();
+    expect(onRequest).toHaveBeenCalledOnce();
+  },
+);
+
+test.each([
+  [400, 1],
+  [503, 3],
+])(
+  'status %s with a stalled body gives HttpError after %s requests',
+  { timeout: 3000 },
+  async (status, count) => {
+    const onRequest = vi.fn();
+    const url = await serve((_: any, res: any) => {
+      onRequest();
+      res.writeHead(status);
+      res.write('{"a":');
+    });
+    const fetch = createFetch({
+      timeout: 200,
+      retryOn: () =>
+        createRetryOn({
+          max: 3,
+          isRetriable: (error) =>
+            error instanceof TimeoutError ||
+            (error instanceof HttpError && error.response.status === 503),
+          getDelay: () => 0,
+        }),
+    });
+
+    const error = await fetch(url, { method: 'POST', body: '{}' }).catch(
+      (e) => e,
+    );
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error.response.status).toBe(status);
+    expect(onRequest).toHaveBeenCalledTimes(count);
+  },
+);
+
+test('transform.response keeps its `this`', async () => {
+  class Transform {
+    key = 'x';
+    response(data: any) {
+      return { [this.key]: data };
+    }
+  }
+  const fetch = createFetch({ fetch: async () => json(1) });
+  const response = await fetch('http://x.test', { transform: new Transform() });
+  expect(response.jsonData).toEqual({ x: 1 });
+});
+
+test.each([
+  [undefined, undefined],
+  ['get', undefined],
+  [undefined, 'GET'],
+])(
+  'GET is retried when the body stalls, method=%s, client method=%s',
+  { timeout: 3000 },
+  async (method, clientMethod) => {
+    const onRequest = vi.fn();
+    const url = await serve((_: any, res: any) => {
+      onRequest();
+      res.writeHead(200);
+      if (onRequest.mock.calls.length === 1) {
+        res.write('{"a":');
+      } else {
+        res.end('{"a":1}');
+      }
+    });
+    const fetch = createFetch({
+      method: clientMethod,
+      timeout: 200,
+      retryOn: () =>
+        createRetryOn({
+          max: 3,
+          isRetriable: (error) => error instanceof TimeoutError,
+          getDelay: () => 0,
+        }),
+    });
+
+    expect((await fetch(url, { method })).jsonData).toEqual({ a: 1 });
+    expect(onRequest).toHaveBeenCalledTimes(2);
+  },
+);

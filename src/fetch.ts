@@ -1,5 +1,8 @@
 import { type StandardSchemaV1 } from '@standard-schema/spec';
 
+// Longer delays overflow in `setTimeout`, and fire at once.
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+
 export type RetryOn = (error: Error) => Promise<boolean> | boolean;
 
 export type FetchImpl = typeof fetch;
@@ -109,6 +112,10 @@ export interface FetchClientOptions extends Omit<
   json?: boolean;
 }
 
+// In Node.js an abort does not reach the fetch after the `Request` is garbage
+// collected, so keep the request as long as the body.
+const requestOfBody = new WeakMap<ReadableStream, Request>();
+
 const _defaultRetryOn = (signal?: AbortSignal | null) =>
   createRetryOn({
     max: 5,
@@ -160,6 +167,9 @@ export function createFetch({
       TSchema
     > = {},
   ) {
+    type TResponse = HttpResponse<StandardSchemaV1.InferOutput<TSchema>>;
+    type Result = { response: TResponse; text?: string };
+
     const useJson = options.json ?? defaultUseJson;
     const transform = options.transform ?? defaultTransform;
     const rootUrl = await getRootUrl(url);
@@ -167,7 +177,7 @@ export function createFetch({
 
     const requestId = getRequestId();
 
-    const createRequest = async (requestId: string) => {
+    const createRequest = (signal: AbortSignal) => {
       const headers = new Headers();
       headers.set(requestIdHeaderName, requestId);
 
@@ -178,24 +188,24 @@ export function createFetch({
         }
       }
 
-      for (const [key, value] of Object.entries({
-        ...defaultHeaders,
-        ...options.headers,
-      })) {
-        headers.set(key, value);
+      for (const init of [defaultHeaders, options.headers]) {
+        new Headers(init ?? {}).forEach((value, key) => {
+          headers.set(key, value);
+        });
       }
 
-      const request = new Request(`${rootUrl}${url}`, {
+      return new Request(`${rootUrl}${url}`, {
         credentials: 'include',
         ...defaultOptions,
         ...options,
         headers,
+        signal,
       });
-
-      return request;
     };
 
-    const requestSignal = options.signal;
+    const requestSignal =
+      (options.signal === undefined ? defaultOptions.signal : options.signal) ??
+      undefined;
 
     const retryOn =
       options.retryOn ||
@@ -203,68 +213,120 @@ export function createFetch({
         ? _defaultRetryOn(requestSignal)
         : defaultRetryOn());
 
+    const method = options.method ?? defaultOptions.method ?? 'GET';
+    const isSafeMethod = /^(get|head)$/i.test(method);
+    let isAnswered = false;
+
+    const shouldRetry: RetryOn = (error) => {
+      // A stream can only be sent once, an aborted request must stop, and
+      // the server must not get e.g. a POST again that it has handled.
+      if (isStream(options.body) || requestSignal?.aborted || isAnswered) {
+        return false;
+      }
+
+      return withTimeout(async () => retryOn(error), 0, {
+        signal: requestSignal,
+      });
+    };
+
     return retry(async () => {
       /* c8 ignore start */
       const timeoutMs = options.timeout ?? defaultTimeout ?? 0;
       /* c8 ignore end */
 
-      const request = await createRequest(requestId);
+      // Set when the status is known, but the body is not read yet.
+      let answer: TResponse | undefined;
 
-      const execute = async () => {
-        return withTimeout(
-          async (signal) => {
-            const withSignal = new Request(request, { signal });
-            for (const interceptor of interceptors) {
-              if (interceptor.request) {
-                await interceptor.request(withSignal);
-              }
-            }
-            return fetch(withSignal);
-          },
-          timeoutMs,
-          { signal: request.signal },
-        );
+      const execute = async (signal: AbortSignal): Promise<Result> => {
+        const request = createRequest(signal);
+
+        // Keep the request while it is in flight. See `requestOfBody`.
+        const keepRequest = () => request;
+        signal.addEventListener('abort', keepRequest);
+
+        try {
+          return await send(request, signal);
+        } finally {
+          signal.removeEventListener('abort', keepRequest);
+        }
       };
 
-      const response: HttpResponse<StandardSchemaV1.InferOutput<TSchema>> =
-        await execute();
+      const send = async (request: Request, signal: AbortSignal) => {
+        for (const interceptor of [...interceptors]) {
+          if (interceptor.request) {
+            await interceptor.request(request);
+          }
+        }
 
-      const jsonData = useJson
-        ? await response
-            .clone()
-            .json()
-            .then(
-              (json: TResponseData) => {
-                const transformed =
-                  typeof transform === 'function'
-                    ? transform(json)
-                    : transform.response
-                      ? transform.response(json)
-                      : json;
+        const response: TResponse = await fetch(request);
 
-                return options.schema
-                  ? standardValidate(options.schema, transformed)
-                  : transformed;
-              },
-              /* c8 ignore next */
-              () => undefined,
-            )
-        : undefined;
+        if (response.body) {
+          requestOfBody.set(response.body, request);
+        }
 
-      response.jsonData = jsonData;
+        if (!useJson) {
+          return { response };
+        }
 
-      for (const interceptor of interceptors) {
+        answer = response;
+        return { response, text: await response.clone().text() };
+      };
+
+      const { response, text } = await withTimeout(execute, timeoutMs, {
+        signal: requestSignal,
+      }).catch((error): Result => {
+        // The body could not be read.
+        if (answer && !requestSignal?.aborted) {
+          // The status is enough to know that the request failed.
+          if (!isSuccess(answer)) {
+            return { response: answer };
+          }
+          isAnswered = !isSafeMethod;
+        }
+        throw error;
+      });
+
+      const toJsonData = async (json: any) => {
+        if (json === undefined) {
+          return undefined;
+        }
+
+        try {
+          const transformed =
+            typeof transform === 'function'
+              ? await transform(json)
+              : transform.response
+                ? await transform.response(json)
+                : json;
+
+          // The schema describes the success response only.
+          return options.schema && isSuccess(response)
+            ? await standardValidate(options.schema, transformed)
+            : transformed;
+        } catch (error) {
+          // Do not hide the `HttpError` if `transform` does not
+          // support the error response.
+          if (!isSuccess(response)) {
+            return json;
+          }
+          throw error;
+        }
+      };
+
+      response.jsonData = await toJsonData(parseJson(text));
+
+      for (const interceptor of [...interceptors]) {
         if (interceptor.response) {
           await interceptor.response(response);
         }
       }
 
-      if (response.status < 200 || response.status >= 400) {
+      if (!isSuccess(response)) {
         throw new HttpError(response);
       }
 
       return response;
-    }, retryOn)();
+    }, shouldRetry)();
   }
 
   fetchJson.intercept = (interceptor: FetchInterceptor) => {
@@ -280,13 +342,36 @@ export function createFetch({
   return fetchJson;
 }
 
+function isSuccess(response: Response) {
+  return response.status >= 200 && response.status < 400;
+}
+
+function isStream(body: unknown) {
+  return typeof (body as ReadableStream | null)?.getReader === 'function';
+}
+
+/**
+ * Parse JSON, or return `undefined` if the text is not JSON.
+ */
+function parseJson(text: string | undefined) {
+  if (text === undefined) {
+    return undefined;
+  }
+
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
 export class HttpError<TData> extends Error {
   response: HttpResponse<TData>;
 
   constructor(response: Response) {
     const message = `${response.status} ${response.statusText} at ${response.url}`;
     super(message);
-    this.name = this.constructor.name;
+    this.name = 'HttpError';
     this.response = response;
   }
 }
@@ -294,7 +379,7 @@ export class HttpError<TData> extends Error {
 export class TimeoutError extends Error {
   constructor(message: string) {
     super(message);
-    this.name = this.constructor.name;
+    this.name = 'TimeoutError';
   }
 }
 
@@ -304,7 +389,7 @@ export class ValidationError<TData = any> extends Error {
 
   constructor(result: StandardSchemaV1.FailureResult, data: TData) {
     super('Validation error');
-    this.name = this.constructor.name;
+    this.name = 'ValidationError';
     this.issues = result.issues;
     this.data = data;
   }
@@ -335,14 +420,6 @@ export function createRetryOn({
   };
 }
 
-function toAbortError(reason?: unknown) {
-  if (reason instanceof Error) {
-    return reason;
-  }
-
-  return new Error('Aborted');
-}
-
 export function timeout(ms = 1000, options: { signal?: AbortSignal } = {}) {
   const controller = new AbortController();
   const { signal } = options;
@@ -362,21 +439,28 @@ export function timeout(ms = 1000, options: { signal?: AbortSignal } = {}) {
   };
 
   const abort = () => {
-    clear();
     controller.abort(signal?.reason);
+    clear();
   };
 
-  if (signal?.aborted) {
-    controller.abort(signal.reason);
-  } else {
-    signal?.addEventListener('abort', abort, { once: true });
-  }
+  const listen = () => {
+    if (signal?.aborted) {
+      controller.abort(signal.reason);
+    } else {
+      signal?.addEventListener('abort', abort, { once: true });
+    }
+  };
+
+  listen();
 
   return {
     signal: controller.signal,
     start(): Promise<never> {
+      // `clear` removes the listener, so add it again.
+      listen();
+
       return new Promise<never>((_, reject) => {
-        onAbort = () => reject(toAbortError(controller.signal.reason));
+        onAbort = () => reject(controller.signal.reason);
 
         if (controller.signal.aborted) {
           onAbort();
@@ -385,11 +469,14 @@ export function timeout(ms = 1000, options: { signal?: AbortSignal } = {}) {
 
         controller.signal.addEventListener('abort', onAbort, { once: true });
 
-        timeoutId = setTimeout(() => {
-          timeoutId = undefined;
-          signal?.removeEventListener('abort', abort);
-          controller.abort(new TimeoutError('Timeout'));
-        }, ms);
+        timeoutId = setTimeout(
+          () => {
+            timeoutId = undefined;
+            signal?.removeEventListener('abort', abort);
+            controller.abort(new TimeoutError('Timeout'));
+          },
+          Math.min(ms, MAX_TIMEOUT_MS),
+        );
       }).finally(clear);
     },
     clear,
@@ -422,9 +509,6 @@ async function raceAbort<T>(
     signal.removeEventListener('abort', onAbort);
   }
 }
-
-// Longer delays overflow in `setTimeout`, and fire at once.
-const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 /**
  * Reject a promise after a given number of milliseconds, or when
@@ -481,19 +565,22 @@ export function delay(
 
   return new Promise<void>((resolve, reject) => {
     if (signal?.aborted) {
-      reject(toAbortError(signal.reason));
+      reject(signal.reason);
       return;
     }
 
-    const timeoutId = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
+    const timeoutId = setTimeout(
+      () => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      },
+      Math.min(ms, MAX_TIMEOUT_MS),
+    );
 
     const onAbort = () => {
       clearTimeout(timeoutId);
       signal?.removeEventListener('abort', onAbort);
-      reject(toAbortError(signal?.reason));
+      reject(signal?.reason);
     };
 
     signal?.addEventListener('abort', onAbort, { once: true });

@@ -3,7 +3,9 @@
  */
 export function snakeToCamelCase<T>(value: T): SnakeToCamelCase<T> {
   return transformKeys(value, (x) => {
-    const camelized = x.replace(/[\-_\s]+(.)?/g, (_, c) => c.toUpperCase());
+    const camelized = x.replace(/[\-_\s]+(.)?/g, (_, c = '') =>
+      c.toUpperCase(),
+    );
     return camelized.charAt(0).toLowerCase() + camelized.slice(1);
   });
 }
@@ -14,92 +16,90 @@ export function snakeToCamelCase<T>(value: T): SnakeToCamelCase<T> {
 export function camelToSnakeCase<T>(value: T): CamelToSnakeCase<T> {
   return transformKeys(value, (x) =>
     x
-      .split(/(?=[A-Z])/)
+      .split(/(?=\p{Lu})/u)
       .join('_')
       .toLowerCase(),
   );
 }
 
 /**
- *
+ * Transform the keys of arrays and objects. Other values, like
+ * `Date` and `Map`, are returned as is.
  */
 function transformKeys<T>(value: T, fn: (value: string) => string): any {
-  if (
-    value == null ||
-    typeof value === 'boolean' ||
-    typeof value === 'number' ||
-    typeof value === 'string' ||
-    typeof value === 'symbol' ||
-    value instanceof Date ||
-    value instanceof RegExp
-  ) {
-    return value;
-  }
-
   if (Array.isArray(value)) {
     return value.map((x) => transformKeys(x, fn));
   }
 
-  return Object.keys(value).reduce<any>((acc, item) => {
-    acc[fn(item)] = transformKeys((value as any)[item], fn);
-    return acc;
-  }, {});
+  if (Object.prototype.toString.call(value) !== '[object Object]') {
+    return value;
+  }
+
+  // `fromEntries` is safe for the key `__proto__`.
+  return Object.fromEntries(
+    Object.entries(value as object).map(([key, x]) => [
+      fn(key),
+      transformKeys(x, fn),
+    ]),
+  );
 }
 
-type _SnakeToCamelCase<S extends string> = S extends `${infer T}_${infer U}`
-  ? `${T}${Capitalize<_SnakeToCamelCase<U>>}`
+type Unchanged =
+  | boolean
+  | number
+  | bigint
+  | string
+  | symbol
+  | null
+  | undefined
+  | Date
+  | RegExp
+  | Map<any, any>
+  | Set<any>
+  | Blob
+  | URL
+  | ((...args: any[]) => any);
+
+type _SnakeToPascalCase<S extends string> = S extends `${infer T}_${infer U}`
+  ? `${_SnakeToPascalCase<T>}${_SnakeToPascalCase<U>}`
+  : S extends `${infer T}-${infer U}`
+    ? `${_SnakeToPascalCase<T>}${_SnakeToPascalCase<U>}`
+    : S extends `${infer T} ${infer U}`
+      ? `${_SnakeToPascalCase<T>}${_SnakeToPascalCase<U>}`
+      : Capitalize<S>;
+
+type _SnakeToCamelCase<S> = S extends string
+  ? string extends S
+    ? S
+    : Uncapitalize<_SnakeToPascalCase<S>>
+  : S extends number
+    ? S
+    : never;
+
+export type SnakeToCamelCase<T> = T extends Unchanged
+  ? T
+  : T extends readonly any[]
+    ? { [K in keyof T]: SnakeToCamelCase<T[K]> }
+    : T extends Record<string, any>
+      ? { [K in keyof T as _SnakeToCamelCase<K>]: SnakeToCamelCase<T[K]> }
+      : T;
+
+type _SplitUpperCase<S extends string> = S extends `${infer T}${infer U}`
+  ? `${T extends Lowercase<T> ? T : `_${Lowercase<T>}`}${_SplitUpperCase<U>}`
   : S;
 
-export type SnakeToCamelCase<T> = T extends
-  boolean | number | null | undefined | Date | RegExp
-  ? T
-  : T extends [infer A, infer B]
-    ? [SnakeToCamelCase<A>, SnakeToCamelCase<B>]
-    : T extends [infer A, infer B, infer C]
-      ? [SnakeToCamelCase<A>, SnakeToCamelCase<B>, SnakeToCamelCase<C>]
-      : T extends [infer A, infer B, infer C, infer D]
-        ? [
-            SnakeToCamelCase<A>,
-            SnakeToCamelCase<B>,
-            SnakeToCamelCase<C>,
-            SnakeToCamelCase<D>,
-          ]
-        : T extends Array<infer U>
-          ? Array<SnakeToCamelCase<U>>
-          : T extends Record<string, any>
-            ? {
-                [
-                  K in keyof T as _SnakeToCamelCase<K & string>
-                ]: SnakeToCamelCase<T[K]>;
-              }
-            : T;
+type _CamelToSnakeCase<S> = S extends string
+  ? string extends S
+    ? S
+    : _SplitUpperCase<Uncapitalize<S>>
+  : S extends number
+    ? S
+    : never;
 
-type _CamelToSnakeCase<S extends string> = S extends `${infer T}${infer U}`
-  ? `${T extends Capitalize<T>
-      ? '_'
-      : ''}${Lowercase<T>}${_CamelToSnakeCase<U>}`
-  : S;
-
-export type CamelToSnakeCase<T> = T extends
-  boolean | number | null | undefined | Date | RegExp
+export type CamelToSnakeCase<T> = T extends Unchanged
   ? T
-  : T extends [infer A, infer B]
-    ? [CamelToSnakeCase<A>, CamelToSnakeCase<B>]
-    : T extends [infer A, infer B, infer C]
-      ? [CamelToSnakeCase<A>, CamelToSnakeCase<B>, CamelToSnakeCase<C>]
-      : T extends [infer A, infer B, infer C, infer D]
-        ? [
-            CamelToSnakeCase<A>,
-            CamelToSnakeCase<B>,
-            CamelToSnakeCase<C>,
-            CamelToSnakeCase<D>,
-          ]
-        : T extends Array<infer U>
-          ? Array<CamelToSnakeCase<U>>
-          : T extends Record<string, any>
-            ? {
-                [
-                  K in keyof T as _CamelToSnakeCase<K & string>
-                ]: CamelToSnakeCase<T[K]>;
-              }
-            : T;
+  : T extends readonly any[]
+    ? { [K in keyof T]: CamelToSnakeCase<T[K]> }
+    : T extends Record<string, any>
+      ? { [K in keyof T as _CamelToSnakeCase<K>]: CamelToSnakeCase<T[K]> }
+      : T;

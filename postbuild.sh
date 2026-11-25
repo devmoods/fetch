@@ -1,4 +1,4 @@
-#/!usr/bin/env sh
+#!/usr/bin/env sh
 
 exists() {
   if [ ! -f $1 ]; then
