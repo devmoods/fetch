@@ -104,6 +104,30 @@ await fetch('/users', {
 });
 ```
 
+With `snakeToCamelCase`, the generic can be the raw type or the result type:
+
+```typescript
+type RawUser = { first_name: string };
+
+const response = await fetch<RawUser>('/users/1', {
+  transform: snakeToCamelCase,
+});
+
+response.jsonData; // typed as { firstName: string }
+```
+
+If all `snake_case` keys of the raw type are optional, pass the options inline and without `any` values. Otherwise the result can be typed as the raw type. Or skip the generic and use `transform: (user: RawUser) => snakeToCamelCase(user)`.
+
+For other transforms, skip the generic and type the argument:
+
+```typescript
+const response = await fetch('/users/1', {
+  transform: (user: RawUser) => ({ name: user.first_name }),
+});
+
+response.jsonData; // typed as { name: string }
+```
+
 ## Schema Validation (Standard Schema)
 
 Validation runs on success responses, after transform, using any Standard Schema compatible library (for example [ArkType](https://arktype.io/) or [Zod](https://zod.dev/)).
