@@ -84,9 +84,17 @@ export type SnakeToCamelCase<T> = T extends Unchanged
       ? { [K in keyof T as _SnakeToCamelCase<K>]: SnakeToCamelCase<T[K]> }
       : T;
 
-type _SplitUpperCase<S extends string> = S extends `${infer T}${infer U}`
-  ? `${T extends Lowercase<T> ? T : `_${Lowercase<T>}`}${_SplitUpperCase<U>}`
-  : S;
+// Tail-recursive, so long keys do not hit the recursion limit. The rest (`S`) is
+// kept at the end because it can be `string` for keys like `foo${string}`.
+type _SplitUpperCase<
+  S extends string,
+  Acc extends string = '',
+> = S extends `${infer T}${infer U}`
+  ? _SplitUpperCase<
+      U,
+      `${Acc}${T extends Lowercase<T> ? T : `_${Lowercase<T>}`}`
+    >
+  : `${Acc}${S}`;
 
 type _CamelToSnakeCase<S> = S extends string
   ? string extends S
