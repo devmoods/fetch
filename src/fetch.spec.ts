@@ -3,7 +3,15 @@ import EventEmitter from 'node:events';
 import { IncomingMessage, createServer } from 'node:http';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
-import { expect, expectTypeOf, test, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  expectTypeOf,
+  test,
+  vi,
+} from 'vitest';
 import { type } from 'arktype';
 import {
   HttpError,
@@ -851,6 +859,102 @@ test.each([500, 0])(
     }
   },
 );
+
+describe('without AbortSignal.any', () => {
+  const originalAny = AbortSignal.any;
+
+  beforeEach(() => {
+    // @ts-ignore
+    delete AbortSignal.any;
+  });
+
+  afterEach(() => {
+    AbortSignal.any = originalAny;
+    vi.restoreAllMocks();
+  });
+
+  test('withTimeout forwards the abort of the parent signal', async () => {
+    const controller = new AbortController();
+    const reason = new Error('parent aborted');
+    let signal!: AbortSignal;
+
+    const pending = withTimeout(
+      (s) => {
+        signal = s;
+        return delay(200);
+      },
+      500,
+      { signal: controller.signal },
+    );
+    controller.abort(reason);
+
+    await expect(pending).rejects.toBe(reason);
+    expect(signal.reason).toBe(reason);
+  });
+
+  test('withTimeout times out', async () => {
+    const parent = new AbortController();
+    let signal!: AbortSignal;
+
+    await expect(
+      withTimeout(
+        (s) => {
+          signal = s;
+          return delay(200);
+        },
+        10,
+        { signal: parent.signal },
+      ),
+    ).rejects.toThrow(TimeoutError);
+
+    expect(signal.reason).toBeInstanceOf(TimeoutError);
+    expect(parent.signal.aborted).toEqual(false);
+  });
+
+  test('withTimeout removes the listener on the parent signal', async () => {
+    const { signal } = new AbortController();
+    const added = vi.spyOn(signal, 'addEventListener');
+    const removed = vi.spyOn(signal, 'removeEventListener');
+
+    await withTimeout(async () => 'ok', 500, { signal });
+    await expect(
+      withTimeout(
+        () => {
+          throw new Error('sync');
+        },
+        500,
+        { signal },
+      ),
+    ).rejects.toThrow('sync');
+    await expect(withTimeout(() => delay(50), 10, { signal })).rejects.toThrow(
+      TimeoutError,
+    );
+
+    const listeners = added.mock.calls.map(([, listener]) => listener);
+    expect(listeners).toHaveLength(3);
+    expect(removed.mock.calls.map(([, listener]) => listener)).toEqual(
+      listeners,
+    );
+  });
+
+  test('fetch with timeout and signal', async () => {
+    const { getRootUrl } = await createMockEndpoint(async (req) => {
+      await delay(req.url === '/slow' ? 200 : 0);
+      return [200, { ok: true }];
+    });
+    const fetch = createFetch({ getRootUrl, timeout: 1000 });
+
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    const response = await fetch('/api', { signal });
+    expect(response.jsonData).toEqual({ ok: true });
+
+    const pending = fetch('/slow', { signal });
+    setTimeout(() => controller.abort(new Error('caller aborted')), 20);
+    await expect(pending).rejects.toThrow('caller aborted');
+  });
+});
 
 test('withTimeout supports limits above the setTimeout maximum', async () => {
   await expect(

@@ -543,14 +543,23 @@ export async function withTimeout<T>(
     },
     Math.min(ms, MAX_TIMEOUT_MS),
   );
-  const signal = parentSignal
-    ? AbortSignal.any([parentSignal, timeoutController.signal])
-    : timeoutController.signal;
+  let signal = timeoutController.signal;
+  const forwardAbort = () => timeoutController.abort(parentSignal!.reason);
+
+  if (parentSignal) {
+    // Some older runtimes do not have `AbortSignal.any`.
+    if (typeof AbortSignal.any === 'function') {
+      signal = AbortSignal.any([parentSignal, signal]);
+    } else {
+      parentSignal.addEventListener('abort', forwardAbort);
+    }
+  }
 
   try {
     return await raceAbort(fn, signal);
   } finally {
     clearTimeout(timer);
+    parentSignal?.removeEventListener('abort', forwardAbort);
   }
 }
 
