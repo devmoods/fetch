@@ -649,6 +649,23 @@ test('fetch() transform with a generic', async () => {
   expectTypeOf<Data>().toEqualTypeOf<Camel>();
 });
 
+test('fetch() transform with a generic with optional keys', async () => {
+  const fetch = createFetch({
+    fetch: async () => Response.json({ id: 1, foo_bar: 'john' }),
+  });
+
+  const response = await fetch<{ id: number; foo_bar?: string }>(
+    'http://x.test',
+    { transform: snakeToCamelCase },
+  );
+
+  expect(response.jsonData).toEqual({ id: 1, fooBar: 'john' });
+  expectTypeOf(response.jsonData!).toEqualTypeOf<{
+    id: number;
+    fooBar?: string;
+  }>();
+});
+
 test('fetch() transform with a generic keeps the type if it fits', async () => {
   type Raw = { foo_bar: string };
 
