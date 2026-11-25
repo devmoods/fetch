@@ -116,6 +116,8 @@ const response = await fetch<RawUser>('/users/1', {
 response.jsonData; // typed as { firstName: string }
 ```
 
+If all `snake_case` keys of the raw type are optional, pass the options inline and without `any` values. Otherwise the result can be typed as the raw type. Or skip the generic and use `transform: (user: RawUser) => snakeToCamelCase(user)`.
+
 For other transforms, skip the generic and type the argument:
 
 ```typescript
