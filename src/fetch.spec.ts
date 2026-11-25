@@ -657,13 +657,20 @@ test('fetch() async transform', async () => {
     expect(response.jsonData).toEqual({ n: 'john' });
   }
 
-  // TypeScript can not infer a mix of different types, so it must be explicit.
-  const mixed = await fetch<Raw, any, number | 'a'>('/api', {
-    transform: (d) => (d.first_name ? Promise.resolve(1) : 'a'),
-  });
+  // TypeScript can not infer a mix of different types, unless it is `async`.
+  const mixed = [
+    await fetch('/api', {
+      transform: async (d: Raw) =>
+        d.first_name ? Promise.resolve(1) : ('a' as const),
+    }),
+    await fetch<Raw, any, number | 'a'>('/api', {
+      transform: (d) => (d.first_name ? Promise.resolve(1) : 'a'),
+    }),
+  ] as const;
 
-  expectTypeOf(mixed.jsonData).toEqualTypeOf<number | 'a' | undefined>();
-  expect(mixed.jsonData).toEqual(1);
+  expectTypeOf(mixed[0].jsonData).toEqualTypeOf<number | 'a' | undefined>();
+  expectTypeOf(mixed[1].jsonData).toEqualTypeOf<number | 'a' | undefined>();
+  expect(mixed.map((r) => r.jsonData)).toEqual([1, 1]);
 
   // @ts-expect-error the schema does not match the transformed data
   const invalid = fetch('/api', { schema, transform: async () => ({ m: 1 }) });
