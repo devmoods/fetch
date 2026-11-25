@@ -10,6 +10,13 @@ export type RetryOn = (error: Error) => Promise<boolean> | boolean;
 export type FetchImpl = typeof fetch;
 
 /**
+ * A sync or async transform.
+ */
+type Transform<TData, TResult> = (
+  data: TData,
+) => TResult | PromiseLike<TResult>;
+
+/**
  * Options
  */
 export interface RequestOptions<
@@ -47,14 +54,14 @@ export interface RequestOptions<
   /**
    * Transform the response data into something else.
    *
-   * This will be run *before* `schema` validation.
+   * This will be run *before* `schema` validation. A promise is awaited.
    */
   transform?:
-    | ((data: TResponseData) => TTransformedResponseData)
+    | Transform<TResponseData, TTransformedResponseData>
     | {
         // Will possibly be added in the future.
         request?: never;
-        response?: (data: TResponseData) => TTransformedResponseData;
+        response?: Transform<TResponseData, TTransformedResponseData>;
       };
 }
 

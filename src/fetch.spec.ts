@@ -12,9 +12,11 @@ import {
   test,
   vi,
 } from 'vitest';
+import { type StandardSchemaV1 } from '@standard-schema/spec';
 import { type } from 'arktype';
 import {
   HttpError,
+  type HttpResponse,
   TimeoutError,
   ValidationError,
   createFetch,
@@ -622,6 +624,121 @@ test('fetch() transform request and response', async () => {
   ).resolves.toEqual([{ fooBar: 'john' }]);
 });
 
+test('fetch() async transform', async () => {
+  type Raw = { first_name: string };
+  type User = { n: string };
+
+  const { getRootUrl } = await createMockEndpoint(async () => [
+    200,
+    { first_name: 'john' },
+  ]);
+
+  const fetch = createFetch({ getRootUrl });
+  const transform = async (d: Raw) => ({ n: d.first_name });
+  const schema = type({ n: 'string' });
+
+  const responses = [
+    await fetch('/api', { transform }),
+    await fetch('/api', { transform: { response: transform } }),
+    await fetch('/api', { transform, schema }),
+    await fetch<Raw, any, User>('/api', { transform }),
+    await fetch('/api', {
+      transform: (d: Raw): PromiseLike<User> => transform(d),
+    }),
+  ] as const;
+
+  expectTypeOf(responses[0].jsonData).toEqualTypeOf<User | undefined>();
+  expectTypeOf(responses[1].jsonData).toEqualTypeOf<User | undefined>();
+  expectTypeOf(responses[2].jsonData).toEqualTypeOf<User | undefined>();
+  expectTypeOf(responses[3].jsonData).toEqualTypeOf<User | undefined>();
+  expectTypeOf(responses[4].jsonData).toEqualTypeOf<User | undefined>();
+
+  for (const response of responses) {
+    expect(response.jsonData).toEqual({ n: 'john' });
+  }
+
+  // TypeScript can not infer a mix of different types, also when all of them
+  // are promises, unless the function is `async`.
+  await fetch('/api', {
+    // @ts-expect-error a promise and another type
+    transform: (d: Raw) => (d.first_name ? Promise.resolve(1) : 'a'),
+  });
+  await fetch('/api', {
+    // @ts-expect-error promises of different types
+    transform: (d: Raw) =>
+      d.first_name ? Promise.resolve(1) : Promise.resolve('a'),
+  });
+
+  const mixed = [
+    await fetch('/api', {
+      transform: async (d: Raw) =>
+        d.first_name ? Promise.resolve(1) : ('a' as const),
+    }),
+    await fetch('/api', {
+      transform: async (d: Raw) =>
+        d.first_name ? Promise.resolve(1) : Promise.resolve('a' as const),
+    }),
+    await fetch<Raw, any, number | 'a'>('/api', {
+      transform: (d) => (d.first_name ? Promise.resolve(1) : 'a'),
+    }),
+    await fetch<Raw, any, number | 'a'>('/api', {
+      transform: (d) =>
+        d.first_name ? Promise.resolve(1) : Promise.resolve('a' as const),
+    }),
+  ] as const;
+
+  expectTypeOf(mixed[0].jsonData).toEqualTypeOf<number | 'a' | undefined>();
+  expectTypeOf(mixed[1].jsonData).toEqualTypeOf<number | 'a' | undefined>();
+  expectTypeOf(mixed[2].jsonData).toEqualTypeOf<number | 'a' | undefined>();
+  expectTypeOf(mixed[3].jsonData).toEqualTypeOf<number | 'a' | undefined>();
+  expect(mixed.map((r) => r.jsonData)).toEqual([1, 1, 1, 1]);
+
+  // @ts-expect-error the schema does not match the transformed data
+  const invalid = fetch('/api', { schema, transform: async () => ({ m: 1 }) });
+  await expect(invalid).rejects.toThrow(ValidationError);
+});
+
+test('fetch() in a generic function', async () => {
+  const { getRootUrl } = await createMockEndpoint(async () => [200, 1]);
+  const fetch = createFetch({ getRootUrl });
+
+  function get<T>(url: string): Promise<HttpResponse<T>> {
+    return fetch<T>(url);
+  }
+
+  const load = <T>(url: string): Promise<T> =>
+    fetch<T>(url).then((r) => r.jsonData!);
+
+  async function list<T>(url: string): Promise<{ data: T }> {
+    const data: T = (await fetch<T>(url)).jsonData!;
+    return { data };
+  }
+
+  async function replace<T>(url: string, data: T) {
+    const response = await fetch<T>(url);
+    response.jsonData = data;
+    return response;
+  }
+
+  function map<T, U>(
+    url: string,
+    transform: (data: T) => Promise<U>,
+  ): Promise<HttpResponse<U>> {
+    return fetch(url, { transform });
+  }
+
+  function validate<T, S extends StandardSchemaV1<T>>(url: string, schema: S) {
+    return fetch<T, any, T, any, S>(url, { schema });
+  }
+
+  expect((await get<number>('/api')).jsonData).toEqual(1);
+  expect(await load<number>('/api')).toEqual(1);
+  expect(await list<number>('/api')).toEqual({ data: 1 });
+  expect((await replace('/api', 2)).jsonData).toEqual(2);
+  expect((await map('/api', async (x: number) => x + 1)).jsonData).toEqual(2);
+  expect((await validate('/api', type('number'))).jsonData).toEqual(1);
+});
+
 test('fetch() transform with a generic', async () => {
   type Raw = { foo_bar: string };
   type Camel = { fooBar: string };
@@ -636,6 +753,7 @@ test('fetch() transform with a generic', async () => {
     await fetch<Raw>(url, { transform: snakeToCamelCase }),
     await fetch<Raw>(url, { transform: { response: snakeToCamelCase } }),
     await fetch<Raw>(url, { transform: (data) => snakeToCamelCase(data) }),
+    await fetch<Raw>(url, { transform: async (x) => snakeToCamelCase(x) }),
     await fetch<Raw>(url, { transform: snakeToCamelCase, schema }),
     await fetch<Camel>(url, { transform: snakeToCamelCase }),
     await fetch(url, { transform: (data: Raw) => snakeToCamelCase(data) }),
