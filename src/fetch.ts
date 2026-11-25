@@ -365,7 +365,7 @@ function parseJson(text: string | undefined) {
   }
 }
 
-export class HttpError<TData> extends Error {
+export class HttpError<TData = any> extends Error {
   response: HttpResponse<TData>;
 
   constructor(response: Response) {
