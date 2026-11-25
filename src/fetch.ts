@@ -183,7 +183,7 @@ export function createFetch({
 
       if (useJson) {
         headers.set('Accept', 'application/json');
-        if (options.method !== 'GET' && typeof options.body === 'string') {
+        if (method !== 'GET' && typeof body === 'string') {
           headers.set('Content-Type', 'application/json');
         }
       }
@@ -214,6 +214,8 @@ export function createFetch({
         : defaultRetryOn());
 
     const method = options.method ?? defaultOptions.method ?? 'GET';
+    const body =
+      options.body === undefined ? defaultOptions.body : options.body;
     const isSafeMethod = /^(get|head)$/i.test(method);
     let isAnswered = false;
 

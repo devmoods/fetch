@@ -1405,7 +1405,29 @@ test('undefined in request options keeps the client defaults', async () => {
   const post = createFetch({ fetch: onRequest, method: 'POST', body: '{}' });
   await post('http://x.test', { method: undefined, body: undefined });
   expect(request.method).toBe('POST');
+  expect(request.headers.get('content-type')).toBe('application/json');
   expect(await request.text()).toBe('{}');
+});
+
+test('a default string body is sent as JSON', async () => {
+  let request!: Request;
+  const onRequest = async (input: any) => {
+    request = input;
+    return json(1);
+  };
+
+  const post = createFetch({ fetch: onRequest, method: 'POST', body: '{}' });
+  await post('http://x.test');
+  expect(request.headers.get('content-type')).toBe('application/json');
+
+  const postText = createFetch({
+    fetch: onRequest,
+    method: 'POST',
+    body: 'a',
+    headers: { 'Content-Type': 'text/plain' },
+  });
+  await postText('http://x.test');
+  expect(request.headers.get('content-type')).toBe('text/plain');
 });
 
 test('null in request options removes the client default', async () => {
