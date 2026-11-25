@@ -753,6 +753,7 @@ test('fetch() transform with a generic', async () => {
     await fetch<Raw>(url, { transform: snakeToCamelCase }),
     await fetch<Raw>(url, { transform: { response: snakeToCamelCase } }),
     await fetch<Raw>(url, { transform: (data) => snakeToCamelCase(data) }),
+    await fetch<Raw>(url, { transform: async (x) => snakeToCamelCase(x) }),
     await fetch<Raw>(url, { transform: snakeToCamelCase, schema }),
     await fetch<Camel>(url, { transform: snakeToCamelCase }),
     await fetch(url, { transform: (data: Raw) => snakeToCamelCase(data) }),
