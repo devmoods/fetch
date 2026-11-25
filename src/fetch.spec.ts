@@ -1056,6 +1056,56 @@ describe('without signal.reason', () => {
     await expect(pending).rejects.toBe(reason);
   });
 
+  test.each([
+    ['withTimeout', (signal) => withTimeout(() => delay(200), 500, { signal })],
+    [
+      'withTimeout, ms=0',
+      (signal) => withTimeout(() => delay(200), 0, { signal }),
+    ],
+    [
+      'withTimeout where delay rejects first',
+      (signal) =>
+        withTimeout((s) => delay(200, { signal: s }), 500, { signal }),
+    ],
+    [
+      'nested withTimeout',
+      (signal) =>
+        withTimeout(
+          (s) => withTimeout(() => delay(200), 500, { signal: s }),
+          500,
+          { signal },
+        ),
+    ],
+    ['timeout()', (signal) => timeout(500, { signal }).start()],
+    [
+      'fetch',
+      async (signal) => {
+        const { getRootUrl } = await createMockEndpoint(async () => {
+          await delay(200);
+          return [200, { ok: true }];
+        });
+        return createFetch({ getRootUrl, timeout: 500 })('/api', { signal });
+      },
+    ],
+  ] as [string, (signal: AbortSignal) => Promise<unknown>][])(
+    'a timeout on the parent signal gives TimeoutError: %s',
+    async (_, run) => {
+      for (const hasAny of [true, false]) {
+        if (!hasAny) {
+          // @ts-ignore
+          delete AbortSignal.any;
+        }
+
+        const parent = timeout(50);
+        parent.start().catch(() => {});
+
+        await expect(run(parent.signal)).rejects.toThrow(TimeoutError);
+        // Already aborted.
+        await expect(run(parent.signal)).rejects.toThrow(TimeoutError);
+      }
+    },
+  );
+
   test('fetch retries a timeout by default', async () => {
     const onRequest = vi.fn();
     const { getRootUrl } = await createMockEndpoint(async () => {

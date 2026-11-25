@@ -120,6 +120,9 @@ const requestOfBody = new WeakMap<ReadableStream, Request>();
 // a signal here too.
 const timeoutErrors = new WeakMap<AbortSignal, TimeoutError>();
 
+// The signal that may have aborted a signal.
+const parentSignals = new WeakMap<AbortSignal, AbortSignal>();
+
 const _defaultRetryOn = (signal?: AbortSignal | null) =>
   createRetryOn({
     max: 5,
@@ -348,15 +351,13 @@ export function createFetch({
 
 /**
  * Get the reason of an aborted signal, also in runtimes without `signal.reason`.
- *
- * `parentSignal` is the signal that may have aborted `signal`.
  */
-function getAbortReason(signal: AbortSignal, parentSignal?: AbortSignal) {
+function getAbortReason(signal: AbortSignal): unknown {
+  const parentSignal = parentSignals.get(signal);
   return (
     signal.reason ??
     timeoutErrors.get(signal) ??
-    parentSignal?.reason ??
-    new Error('Aborted')
+    (parentSignal ? getAbortReason(parentSignal) : new Error('Aborted'))
   );
 }
 
@@ -444,6 +445,10 @@ export function timeout(ms = 1000, options: { signal?: AbortSignal } = {}) {
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
   let onAbort: (() => void) | undefined;
 
+  if (signal) {
+    parentSignals.set(controller.signal, signal);
+  }
+
   const clear = () => {
     if (timeoutId !== undefined) {
       clearTimeout(timeoutId);
@@ -478,7 +483,7 @@ export function timeout(ms = 1000, options: { signal?: AbortSignal } = {}) {
       listen();
 
       return new Promise<never>((_, reject) => {
-        onAbort = () => reject(getAbortReason(controller.signal, signal));
+        onAbort = () => reject(getAbortReason(controller.signal));
 
         if (controller.signal.aborted) {
           onAbort();
@@ -509,11 +514,10 @@ export function timeout(ms = 1000, options: { signal?: AbortSignal } = {}) {
 async function raceAbort<T>(
   fn: (signal: AbortSignal) => Promise<T>,
   signal: AbortSignal,
-  parentSignal?: AbortSignal,
 ) {
   let onAbort!: () => void;
   const aborted = new Promise<never>((_, reject) => {
-    onAbort = () => reject(getAbortReason(signal, parentSignal));
+    onAbort = () => reject(getAbortReason(signal));
   });
 
   try {
@@ -578,10 +582,11 @@ export async function withTimeout<T>(
     } else {
       parentSignal.addEventListener('abort', forwardAbort);
     }
+    parentSignals.set(signal, parentSignal);
   }
 
   try {
-    return await raceAbort(fn, signal, parentSignal);
+    return await raceAbort(fn, signal);
   } finally {
     clearTimeout(timer);
     parentSignal?.removeEventListener('abort', forwardAbort);
