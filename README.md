@@ -166,6 +166,8 @@ controller.abort(new Error('User navigated away'));
 await promise; // rejects with the abort reason
 ```
 
+In older runtimes without `AbortSignal.any`, an abort does not stop a body you stream with `json: false` if the request has a timeout. Set `timeout: 0` for streams there.
+
 ### Cancel retries from the same signal
 
 When you pass `signal` to a request, retries stop immediately when the signal aborts, also with a custom `retryOn`. Requests with a stream body are never retried.
