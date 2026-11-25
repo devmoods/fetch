@@ -293,6 +293,7 @@ export function createFetch({
         if (json === undefined) {
           // E.g. an HTML page from a proxy. An empty body is fine (204, `HEAD`).
           if (text && options.schema && isSuccess(response)) {
+            isAnswered = !isSafeMethod;
             throw new ValidationError(
               { issues: [{ message: 'The response is not JSON' }] },
               text,

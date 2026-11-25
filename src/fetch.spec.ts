@@ -1284,6 +1284,22 @@ describe('schema when the response is not JSON', () => {
     expect(response.jsonData).toBe(undefined);
   });
 
+  test.each([
+    ['POST', 1],
+    ['GET', 3],
+  ])('%s is sent %s times when all errors are retried', async (method, n) => {
+    const fetch = vi.fn(async () => new Response('OK'));
+    const f = createFetch({
+      fetch,
+      retryOn: () =>
+        createRetryOn({ max: 3, isRetriable: () => true, getDelay: () => 0 }),
+    });
+    await expect(f('http://x.test', { method, schema })).rejects.toThrow(
+      ValidationError,
+    );
+    expect(fetch).toHaveBeenCalledTimes(n);
+  });
+
   test('gives HttpError for an error response', async () => {
     const f = createFetch({
       fetch: async () => new Response('<html>', { status: 404 }),
