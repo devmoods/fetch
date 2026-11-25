@@ -171,3 +171,21 @@ test('types match the runtime keys', () => {
     [1, 2, 3, 4, { b_c: 1 }]
   >();
 });
+
+test('long keys', () => {
+  const snake = camelToSnakeCase({
+    paymentMethodBillingAddressPostalCodeVerificationStatus: 1,
+  } as const);
+  expect(Object.keys(snake)).toEqual([
+    'payment_method_billing_address_postal_code_verification_status',
+  ]);
+  expectTypeOf(snake).toEqualTypeOf<{
+    readonly payment_method_billing_address_postal_code_verification_status: 1;
+  }>();
+});
+
+test('template literal keys', () => {
+  expectTypeOf<CamelToSnakeCase<Record<`fooBar${string}`, 1>>>().toEqualTypeOf<
+    Record<`foo_bar${string}`, 1>
+  >();
+});
