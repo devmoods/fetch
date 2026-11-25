@@ -1249,6 +1249,55 @@ test('a body that is not JSON gives no jsonData', async () => {
   expect((await f('http://x.test')).jsonData).toBe(undefined);
 });
 
+describe('schema when the response is not JSON', () => {
+  const schema = type({ name: 'string' });
+
+  test.each([
+    ['HTML', '<html>', 200],
+    ['broken JSON', '{"name":', 201],
+  ])('rejects %s', async (_name, body, status) => {
+    const transform = vi.fn();
+    const f = createFetch({
+      fetch: async () => new Response(body, { status }),
+    });
+    const error = await f('http://x.test', { schema, transform }).catch(
+      (e) => e,
+    );
+    expect(error).toBeInstanceOf(ValidationError);
+    expect(error.issues).toEqual([{ message: 'The response is not JSON' }]);
+    expect(error.data).toBe(body);
+    expect(transform).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['GET', 200],
+    ['GET', 204],
+    ['GET', 304],
+    ['HEAD', 200],
+  ])('skips an empty body, %s %s', async (method, status) => {
+    const url = await serve((_: any, res: any) => {
+      res.writeHead(status, { 'content-type': 'text/html' });
+      res.end();
+    });
+    const response = await createFetch()(url, { method, schema });
+    expect(response.status).toBe(status);
+    expect(response.jsonData).toBe(undefined);
+  });
+
+  test('gives HttpError for an error response', async () => {
+    const f = createFetch({
+      fetch: async () => new Response('<html>', { status: 404 }),
+    });
+    await expect(f('http://x.test', { schema })).rejects.toThrow(HttpError);
+  });
+
+  test('is ignored with `json: false`', async () => {
+    const f = createFetch({ fetch: async () => new Response('<html>') });
+    const response = await f('http://x.test', { schema, json: false });
+    await expect(response.text()).resolves.toBe('<html>');
+  });
+});
+
 test('signal: null on a request ignores the client signal', async () => {
   const f = createFetch({
     fetch: async () => json({}),

@@ -39,6 +39,9 @@ export interface RequestOptions<
 
   /**
    * Schema to validate the response against.
+   *
+   * A success response with a body that is not JSON is rejected. An empty
+   * body is not validated.
    */
   schema?: TSchema;
 
@@ -288,6 +291,13 @@ export function createFetch({
 
       const toJsonData = async (json: any) => {
         if (json === undefined) {
+          // E.g. an HTML page from a proxy. An empty body is fine (204, `HEAD`).
+          if (text && options.schema && isSuccess(response)) {
+            throw new ValidationError(
+              { issues: [{ message: 'The response is not JSON' }] },
+              text,
+            );
+          }
           return undefined;
         }
 

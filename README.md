@@ -120,6 +120,8 @@ const response = await fetch('/users/1', {
 response.jsonData; // typed as { id: string; firstName: string }
 ```
 
+A body that is not JSON, like an HTML page from a proxy, rejects with `ValidationError`. The text of the body is in `error.data`. An empty body (204, 304, `HEAD`) is not validated, and `response.jsonData` is `undefined`.
+
 ## Retries with `createRetryOn`
 
 `createRetryOn` helps define:
@@ -209,7 +211,7 @@ await withTimeout(
 
 - `HttpError`: response status is outside expected success range
 - `TimeoutError`: request timed out. With JSON parsing on, the time limit includes reading the body. Only `GET` and `HEAD` are retried when a success status has arrived but the body can not be read
-- `ValidationError`: schema validation failed
+- `ValidationError`: schema validation failed, or the response is not JSON when a schema is given
 
 ## License
 
