@@ -1,13 +1,14 @@
 import * as crypto from 'node:crypto';
 import EventEmitter from 'node:events';
 import { createServer } from 'node:http';
+
 import { expect, test, vi } from 'vitest';
 
 import { camelToSnakeCase, snakeToCamelCase } from '../src/casing';
 import { createFetch, createRetryOn } from '../src/fetch';
 
 if (!globalThis.crypto) {
-  // @ts-ignore
+  // @ts-expect-error The types say it is read-only.
   global.crypto = crypto;
 }
 
@@ -52,7 +53,9 @@ test('example', async () => {
   });
 
   fetch.intercept({
+    // oxlint-disable-next-line no-console
     request: (request) => console.log(Object.fromEntries(request.headers)),
+    // oxlint-disable-next-line no-console
     response: (response) => console.log('response', response.jsonData!),
   });
 

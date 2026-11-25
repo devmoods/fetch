@@ -1,6 +1,7 @@
+import * as fs from 'fs/promises';
+
 import dts from 'rollup-plugin-dts';
 import esbuild from 'rollup-plugin-esbuild';
-import * as fs from 'fs/promises';
 
 const pkg = JSON.parse(await fs.readFile('./package.json', 'utf-8'));
 

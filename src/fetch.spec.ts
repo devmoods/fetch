@@ -1,8 +1,11 @@
 import * as crypto from 'node:crypto';
 import EventEmitter from 'node:events';
-import { IncomingMessage, createServer } from 'node:http';
+import { type IncomingMessage, createServer } from 'node:http';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
+
+import { type StandardSchemaV1 } from '@standard-schema/spec';
+import { type } from 'arktype';
 import {
   afterEach,
   beforeEach,
@@ -12,8 +15,8 @@ import {
   test,
   vi,
 } from 'vitest';
-import { type StandardSchemaV1 } from '@standard-schema/spec';
-import { type } from 'arktype';
+
+import { snakeToCamelCase } from './casing';
 import {
   HttpError,
   type HttpResponse,
@@ -26,10 +29,9 @@ import {
   timeout,
   withTimeout,
 } from './fetch';
-import { snakeToCamelCase } from './casing';
 
 if (!globalThis.crypto) {
-  // @ts-ignore
+  // @ts-expect-error The types say it is read-only.
   globalThis.crypto = crypto;
 }
 
@@ -51,7 +53,7 @@ async function createMockEndpoint<TResponse, TRequestBody>(
       let body;
       try {
         body = JSON.parse(data || '{}');
-      } catch (error) {
+      } catch {
         body = data;
       }
       const [statusCode, response] = await endpoint(req, body);
@@ -312,7 +314,7 @@ test('interceptors', async () => {
 
 function cycleStatusCodes(statusCodes: number[]): MockEndpoint<object, void> {
   let callCount = 0;
-  return async (req: IncomingMessage, body) => {
+  return async () => {
     const result = statusCodes[callCount % statusCodes.length];
     callCount++;
     return [result, { message: 'Hello World' } as object];
@@ -625,8 +627,12 @@ test('fetch() transform request and response', async () => {
 });
 
 test('fetch() async transform', async () => {
-  type Raw = { first_name: string };
-  type User = { n: string };
+  interface Raw {
+    first_name: string;
+  }
+  interface User {
+    n: string;
+  }
 
   const { getRootUrl } = await createMockEndpoint(async () => [
     200,
@@ -740,8 +746,12 @@ test('fetch() in a generic function', async () => {
 });
 
 test('fetch() transform with a generic', async () => {
-  type Raw = { foo_bar: string };
-  type Camel = { fooBar: string };
+  interface Raw {
+    foo_bar: string;
+  }
+  interface Camel {
+    fooBar: string;
+  }
 
   const fetch = createFetch({
     fetch: async () => Response.json({ foo_bar: 'john' }),
@@ -785,7 +795,9 @@ test('fetch() transform with a generic with optional keys', async () => {
 });
 
 test('fetch() transform with a generic keeps the type if it fits', async () => {
-  type Raw = { foo_bar: string };
+  interface Raw {
+    foo_bar: string;
+  }
 
   const fetch = createFetch({
     fetch: async () => Response.json({ data: { foo_bar: 'john' } }),
@@ -1049,7 +1061,7 @@ describe('without AbortSignal.any', () => {
   const originalAny = AbortSignal.any;
 
   beforeEach(() => {
-    // @ts-ignore
+    // @ts-expect-error The types say it always exists.
     delete AbortSignal.any;
   });
 
@@ -1192,7 +1204,7 @@ describe('without signal.reason', () => {
     'withTimeout times out, AbortSignal.any=%s',
     async (hasAny) => {
       if (!hasAny) {
-        // @ts-ignore
+        // @ts-expect-error The types say it always exists.
         delete AbortSignal.any;
       }
       const { signal } = new AbortController();
@@ -1203,7 +1215,7 @@ describe('without signal.reason', () => {
         ).rejects.toThrow(TimeoutError);
         // `delay` rejects first here.
         await expect(
-          withTimeout((signal) => delay(200, { signal }), 10, options),
+          withTimeout((s) => delay(200, { signal: s }), 10, options),
         ).rejects.toThrow(TimeoutError);
       }
     },
@@ -1270,7 +1282,7 @@ describe('without signal.reason', () => {
     async (_, run) => {
       for (const hasAny of [true, false]) {
         if (!hasAny) {
-          // @ts-ignore
+          // @ts-expect-error The types say it always exists.
           delete AbortSignal.any;
         }
 
@@ -1558,7 +1570,7 @@ test('interceptor removed while running', async () => {
 test.each([0, 5000])(
   'abort of a stream works after GC, timeout=%s',
   { timeout: 3000 },
-  async (timeout) => {
+  async (ms) => {
     setFlagsFromString('--expose-gc');
     const gc = runInNewContext('gc');
     const url = await serve((_: any, res: any) => {
@@ -1566,7 +1578,7 @@ test.each([0, 5000])(
       res.write('x');
     });
     const c = new AbortController();
-    const fetch = createFetch({ json: false, timeout });
+    const fetch = createFetch({ json: false, timeout: ms });
     const reader = (await fetch(url, { signal: c.signal })).body!.getReader();
     await reader.read();
     const pending = reader.read();

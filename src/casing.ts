@@ -3,9 +3,7 @@
  */
 export function snakeToCamelCase<T>(value: T): SnakeToCamelCase<T> {
   return transformKeys(value, (x) => {
-    const camelized = x.replace(/[\-_\s]+(.)?/g, (_, c = '') =>
-      c.toUpperCase(),
-    );
+    const camelized = x.replace(/[-_\s]+(.)?/g, (_, c = '') => c.toUpperCase());
     return camelized.charAt(0).toLowerCase() + camelized.slice(1);
   });
 }

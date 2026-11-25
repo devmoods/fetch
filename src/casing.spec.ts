@@ -1,8 +1,8 @@
 import { expect, expectTypeOf, test } from 'vitest';
 
 import {
-  CamelToSnakeCase,
-  SnakeToCamelCase,
+  type CamelToSnakeCase,
+  type SnakeToCamelCase,
   camelToSnakeCase,
   snakeToCamelCase,
 } from './casing';
@@ -68,7 +68,6 @@ test('snakeToCamelCase', () => {
 });
 
 test('camelToSnakeCase', () => {
-  const date = new Date();
   const input = {
     a: {
       aA: {

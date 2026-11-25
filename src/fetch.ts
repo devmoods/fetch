@@ -21,6 +21,8 @@ type Transform<TData, TResult> = (
  */
 export interface RequestOptions<
   TRequestData = any,
+  // Not used, but removing it would break explicit type arguments.
+  // oxlint-disable-next-line no-unused-vars
   TTransformedRequestData = TRequestData,
   TResponseData = any,
   TTransformedResponseData = TResponseData,
@@ -213,7 +215,10 @@ export function createFetch({
     options: RequestOptions<any, any, any, any, TSchema> = {},
   ) {
     type TResponse = HttpResponse<StandardSchemaV1.InferOutput<TSchema>>;
-    type Result = { response: TResponse; text?: string };
+    interface Result {
+      response: TResponse;
+      text?: string;
+    }
 
     const useJson = options.json ?? defaultUseJson;
     const transform = options.transform ?? defaultTransform;
@@ -292,13 +297,13 @@ export function createFetch({
         signal.addEventListener('abort', keepRequest);
 
         try {
-          return await send(request, signal);
+          return await send(request);
         } finally {
           signal.removeEventListener('abort', keepRequest);
         }
       };
 
-      const send = async (request: Request, signal: AbortSignal) => {
+      const send = async (request: Request) => {
         for (const interceptor of [...interceptors]) {
           if (interceptor.request) {
             await interceptor.request(request);
