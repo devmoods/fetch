@@ -622,6 +622,49 @@ test('fetch() transform request and response', async () => {
   ).resolves.toEqual([{ fooBar: 'john' }]);
 });
 
+test('fetch() transform with a generic', async () => {
+  type Raw = { foo_bar: string };
+  type Camel = { fooBar: string };
+
+  const fetch = createFetch({
+    fetch: async () => Response.json({ foo_bar: 'john' }),
+  });
+  const url = 'http://x.test';
+  const schema = type({ fooBar: 'string' });
+
+  const responses = [
+    await fetch<Raw>(url, { transform: snakeToCamelCase }),
+    await fetch<Raw>(url, { transform: { response: snakeToCamelCase } }),
+    await fetch<Raw>(url, { transform: (data) => snakeToCamelCase(data) }),
+    await fetch<Raw>(url, { transform: snakeToCamelCase, schema }),
+    await fetch<Camel>(url, { transform: snakeToCamelCase }),
+    await fetch(url, { transform: (data: Raw) => snakeToCamelCase(data) }),
+  ] as const;
+
+  for (const response of responses) {
+    expect(response.jsonData).toEqual({ fooBar: 'john' });
+  }
+
+  type Data = NonNullable<(typeof responses)[number]['jsonData']>;
+  expectTypeOf<Data>().toEqualTypeOf<Camel>();
+});
+
+test('fetch() transform with a generic keeps the type if it fits', async () => {
+  type Raw = { foo_bar: string };
+
+  const fetch = createFetch({
+    fetch: async () => Response.json({ data: { foo_bar: 'john' } }),
+  });
+  const url = 'http://x.test';
+
+  const response = await fetch<Raw>(url, { transform: (x: any) => x.data });
+  expect(response.jsonData).toEqual({ foo_bar: 'john' });
+  expectTypeOf(response.jsonData!).toEqualTypeOf<Raw>();
+
+  // @ts-expect-error The result is not `Raw`, or `Raw` in camelCase.
+  await fetch<Raw>(url, { transform: () => ({ other: 1 }) });
+});
+
 test('fetch() schema', async () => {
   const { getRootUrl } = await createMockEndpoint(async () => {
     await delay(20);

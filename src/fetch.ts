@@ -1,5 +1,7 @@
 import { type StandardSchemaV1 } from '@standard-schema/spec';
 
+import { type SnakeToCamelCase } from './casing';
+
 // Longer delays overflow in `setTimeout`, and fire at once.
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
@@ -150,7 +152,7 @@ export function createFetch({
 }: FetchClientOptions = {}) {
   const interceptors: FetchInterceptor[] = [];
 
-  async function fetchJson<
+  function fetchJson<
     TResponseData,
     TRequestData = any,
     TTransformedResponseData = TResponseData,
@@ -159,13 +161,39 @@ export function createFetch({
       StandardSchemaV1<TTransformedResponseData>,
   >(
     url: string,
-    options: RequestOptions<
+    options?: RequestOptions<
       TRequestData,
       TTransformedRequestData,
       TResponseData,
       TTransformedResponseData,
       TSchema
-    > = {},
+    >,
+  ): Promise<HttpResponse<StandardSchemaV1.InferOutput<TSchema>>>;
+
+  // When only `TResponseData` is given, TypeScript does not infer the result of
+  // `transform`. This makes `fetch<Raw>(url, { transform: snakeToCamelCase })`
+  // compile.
+  function fetchJson<
+    TResponseData,
+    TRequestData = any,
+    TTransformedResponseData = SnakeToCamelCase<TResponseData>,
+    TTransformedRequestData = TRequestData,
+    TSchema extends StandardSchemaV1<TTransformedResponseData, any> =
+      StandardSchemaV1<TTransformedResponseData>,
+  >(
+    url: string,
+    options?: RequestOptions<
+      TRequestData,
+      TTransformedRequestData,
+      TResponseData,
+      TTransformedResponseData,
+      TSchema
+    >,
+  ): Promise<HttpResponse<StandardSchemaV1.InferOutput<TSchema>>>;
+
+  async function fetchJson<TSchema extends StandardSchemaV1<any, any>>(
+    url: string,
+    options: RequestOptions<any, any, any, any, TSchema> = {},
   ) {
     type TResponse = HttpResponse<StandardSchemaV1.InferOutput<TSchema>>;
     type Result = { response: TResponse; text?: string };
