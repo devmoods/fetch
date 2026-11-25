@@ -167,6 +167,9 @@ export function createFetch({
       TSchema
     > = {},
   ) {
+    type TResponse = HttpResponse<StandardSchemaV1.InferOutput<TSchema>>;
+    type Result = { response: TResponse; text?: string };
+
     const useJson = options.json ?? defaultUseJson;
     const transform = options.transform ?? defaultTransform;
     const rootUrl = await getRootUrl(url);
@@ -210,9 +213,12 @@ export function createFetch({
         ? _defaultRetryOn(requestSignal)
         : defaultRetryOn());
 
+    let isAnswered = false;
+
     const shouldRetry: RetryOn = (error) => {
-      // A stream can only be sent once, and an aborted request must stop.
-      if (isStream(options.body) || requestSignal?.aborted) {
+      // A stream can only be sent once, an aborted request must stop, and
+      // the server must not get a request again that it has handled.
+      if (isStream(options.body) || requestSignal?.aborted || isAnswered) {
         return false;
       }
 
@@ -226,7 +232,10 @@ export function createFetch({
       const timeoutMs = options.timeout ?? defaultTimeout ?? 0;
       /* c8 ignore end */
 
-      const execute = async (signal: AbortSignal) => {
+      // Set when the status is known, but the body is not read yet.
+      let answer: TResponse | undefined;
+
+      const execute = async (signal: AbortSignal): Promise<Result> => {
         const request = createRequest(signal);
 
         // Keep the request while it is in flight. See `requestOfBody`.
@@ -247,8 +256,7 @@ export function createFetch({
           }
         }
 
-        const response: HttpResponse<StandardSchemaV1.InferOutput<TSchema>> =
-          await fetch(request);
+        const response: TResponse = await fetch(request);
 
         if (response.body) {
           requestOfBody.set(response.body, request);
@@ -258,19 +266,22 @@ export function createFetch({
           return { response };
         }
 
-        try {
-          return { response, text: await response.clone().text() };
-        } catch (error) {
-          // The status is enough to know that the request failed.
-          if (!isSuccess(response) && !signal.aborted) {
-            return { response };
-          }
-          throw error;
-        }
+        answer = response;
+        return { response, text: await response.clone().text() };
       };
 
       const { response, text } = await withTimeout(execute, timeoutMs, {
         signal: requestSignal,
+      }).catch((error): Result => {
+        // The body could not be read.
+        if (answer && !requestSignal?.aborted) {
+          // The status is enough to know that the request failed.
+          if (!isSuccess(answer)) {
+            return { response: answer };
+          }
+          isAnswered = true;
+        }
+        throw error;
       });
 
       const toJsonData = async (json: any) => {
@@ -278,13 +289,13 @@ export function createFetch({
           return undefined;
         }
 
-        const transformResponse =
-          typeof transform === 'function' ? transform : transform.response;
-
         try {
-          const transformed = transformResponse
-            ? await transformResponse(json)
-            : json;
+          const transformed =
+            typeof transform === 'function'
+              ? await transform(json)
+              : transform.response
+                ? await transform.response(json)
+                : json;
 
           // The schema describes the success response only.
           return options.schema && isSuccess(response)

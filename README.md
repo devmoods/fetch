@@ -166,7 +166,7 @@ await promise; // rejects with the abort reason
 
 ### Cancel retries from the same signal
 
-When you pass `signal` to a request, default retry behavior also stops immediately when the signal aborts.
+When you pass `signal` to a request, retries stop immediately when the signal aborts, also with a custom `retryOn`. Requests with a stream body are never retried.
 
 ```typescript
 const controller = new AbortController();
@@ -204,7 +204,7 @@ await withTimeout(
 ## Errors
 
 - `HttpError`: response status is outside expected success range
-- `TimeoutError`: request timed out. With JSON parsing on, the time limit includes reading the body
+- `TimeoutError`: request timed out. With JSON parsing on, the time limit includes reading the body. A request is not retried when a success status has arrived but the body can not be read
 - `ValidationError`: schema validation failed
 
 ## License

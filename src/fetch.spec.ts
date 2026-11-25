@@ -1174,3 +1174,74 @@ test('abort of a request in flight works after GC', async () => {
   await expect(pending).rejects.toThrow('bye');
   expect(onAbort).toHaveBeenCalledOnce();
 });
+
+test.each([
+  ['stalls', () => {}],
+  ['loses connection', (res: any) => setTimeout(() => res.destroy(), 20)],
+])(
+  'an answered POST is not sent again when its body %s',
+  { timeout: 3000 },
+  async (_name, onBody) => {
+    const onRequest = vi.fn();
+    const url = await serve((_: any, res: any) => {
+      onRequest();
+      res.writeHead(201, { 'content-length': 100 });
+      res.write('{"a":');
+      onBody(res);
+    });
+    const fetch = createFetch({
+      timeout: 200,
+      retryOn: () =>
+        createRetryOn({ max: 3, isRetriable: () => true, getDelay: () => 0 }),
+    });
+
+    await expect(fetch(url, { method: 'POST', body: '{}' })).rejects.toThrow();
+    expect(onRequest).toHaveBeenCalledOnce();
+  },
+);
+
+test.each([
+  [400, 1],
+  [503, 3],
+])(
+  'status %s with a stalled body gives HttpError after %s requests',
+  { timeout: 3000 },
+  async (status, count) => {
+    const onRequest = vi.fn();
+    const url = await serve((_: any, res: any) => {
+      onRequest();
+      res.writeHead(status);
+      res.write('{"a":');
+    });
+    const fetch = createFetch({
+      timeout: 200,
+      retryOn: () =>
+        createRetryOn({
+          max: 3,
+          isRetriable: (error) =>
+            error instanceof TimeoutError ||
+            (error instanceof HttpError && error.response.status === 503),
+          getDelay: () => 0,
+        }),
+    });
+
+    const error = await fetch(url, { method: 'POST', body: '{}' }).catch(
+      (e) => e,
+    );
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error.response.status).toBe(status);
+    expect(onRequest).toHaveBeenCalledTimes(count);
+  },
+);
+
+test('transform.response keeps its `this`', async () => {
+  class Transform {
+    key = 'x';
+    response(data: any) {
+      return { [this.key]: data };
+    }
+  }
+  const fetch = createFetch({ fetch: async () => json(1) });
+  const response = await fetch('http://x.test', { transform: new Transform() });
+  expect(response.jsonData).toEqual({ x: 1 });
+});
