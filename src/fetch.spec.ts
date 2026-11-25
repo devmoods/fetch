@@ -1130,20 +1130,28 @@ test('client signal cancels retry delay', { timeout: 1500 }, async () => {
   expect(Date.now() - t).toBeLessThan(300);
 });
 
-test('stream body keeps http error', async () => {
-  const body = new Blob(['x']).stream();
-  const f = createFetch({
-    fetch: (async (r: Request) => {
-      await r.text();
-      return json({}, 503);
-    }) as any,
-    retryOn: () =>
-      createRetryOn({ max: 3, isRetriable: () => true, getDelay: () => 0 }),
-  });
-  await expect(
-    f('http://x.test', { method: 'POST', body, duplex: 'half' } as any),
-  ).rejects.toThrow(HttpError);
-});
+test.each(['request', 'client'])(
+  'stream body in %s options keeps http error',
+  async (where) => {
+    const init = {
+      method: 'POST',
+      body: new Blob(['x']).stream(),
+      duplex: 'half',
+    } as any;
+    const f = createFetch({
+      fetch: (async (r: Request) => {
+        await r.text();
+        return json({}, 503);
+      }) as any,
+      retryOn: () =>
+        createRetryOn({ max: 3, isRetriable: () => true, getDelay: () => 0 }),
+      ...(where === 'client' ? init : {}),
+    });
+    await expect(
+      f('http://x.test', where === 'request' ? init : {}),
+    ).rejects.toThrow(HttpError);
+  },
+);
 
 test('timeout() parent abort', { timeout: 1500 }, async () => {
   const c = new AbortController();

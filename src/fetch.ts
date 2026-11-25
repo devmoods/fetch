@@ -222,7 +222,7 @@ export function createFetch({
     const shouldRetry: RetryOn = (error) => {
       // A stream can only be sent once, an aborted request must stop, and
       // the server must not get e.g. a POST again that it has handled.
-      if (isStream(options.body) || requestSignal?.aborted || isAnswered) {
+      if (isStream(body) || requestSignal?.aborted || isAnswered) {
         return false;
       }
 
