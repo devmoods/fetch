@@ -20,6 +20,7 @@ import { snakeToCamelCase } from './casing';
 import {
   HttpError,
   type HttpResponse,
+  type RequestOptions,
   TimeoutError,
   ValidationError,
   createFetch,
@@ -1878,4 +1879,160 @@ test('null in request options removes the client default', async () => {
   await fetch('http://x.test', { method: 'GET', body: null });
   expect(request.method).toBe('GET');
   expect(request.body).toBe(null);
+});
+
+test('undefined in client options keeps defaults', async () => {
+  let request!: Request;
+  const fetch = createFetch({
+    fetch: async (input: any) => {
+      request = input;
+      return json(1);
+    },
+    credentials: undefined,
+  });
+
+  await fetch('http://x.test');
+  expect(request.credentials).toBe('include');
+});
+
+test('createFetch resolves globalThis.fetch lazily at request time', async () => {
+  const fetch = createFetch();
+  const mockFetch = vi.fn(async () => json({ ok: true }));
+
+  vi.stubGlobal('fetch', mockFetch);
+  try {
+    const response = await fetch('http://x.test');
+    expect(response.jsonData).toEqual({ ok: true });
+    expect(mockFetch).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('default getRequestId falls back when crypto.randomUUID is unavailable', async () => {
+  const originalCrypto = globalThis.crypto;
+  vi.stubGlobal('crypto', {
+    getRandomValues: originalCrypto.getRandomValues.bind(originalCrypto),
+  });
+
+  try {
+    const request = await cap({}, {});
+    expect(request.headers.get('x-request-id')).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test.each<[string, RequestOptions]>([
+  ['schema validation', { schema: type({ name: 'string' }) }],
+  [
+    'transform',
+    {
+      transform: () => {
+        throw new Error('bad transform');
+      },
+    },
+  ],
+])(
+  'an answered POST is not retried when %s fails',
+  async (_name, requestOptions) => {
+    const fetchFn = vi.fn(async () => json({ wrong: 1 }));
+    const fetch = createFetch({
+      fetch: fetchFn,
+      retryOn: () =>
+        createRetryOn({ max: 3, isRetriable: () => true, getDelay: () => 0 }),
+    });
+
+    await expect(
+      fetch('http://x.test', { method: 'POST', ...requestOptions }),
+    ).rejects.toThrow();
+    expect(fetchFn).toHaveBeenCalledOnce();
+  },
+);
+
+test.each([true, false])(
+  'an answered POST is not retried when a response interceptor throws, json=%s',
+  async (useJson) => {
+    const fetchFn = vi.fn(async () => json({ ok: true }));
+    const fetch = createFetch({
+      fetch: fetchFn,
+      json: useJson,
+      retryOn: () =>
+        createRetryOn({ max: 3, isRetriable: () => true, getDelay: () => 0 }),
+    });
+    fetch.intercept({
+      response: () => {
+        throw new Error('interceptor failed');
+      },
+    });
+
+    await expect(fetch('http://x.test', { method: 'POST' })).rejects.toThrow(
+      'interceptor failed',
+    );
+    expect(fetchFn).toHaveBeenCalledOnce();
+  },
+);
+
+test('GET is still retried when schema validation fails on valid JSON', async () => {
+  const fetchFn = vi.fn(async () => json({ wrong: 1 }));
+  const fetch = createFetch({
+    fetch: fetchFn,
+    retryOn: () =>
+      createRetryOn({ max: 3, isRetriable: () => true, getDelay: () => 0 }),
+  });
+
+  await expect(
+    fetch('http://x.test', { schema: type({ name: 'string' }) }),
+  ).rejects.toThrow(ValidationError);
+  expect(fetchFn).toHaveBeenCalledTimes(3);
+});
+
+test('custom retryOn factory receives the request signal', async () => {
+  vi.useFakeTimers();
+  try {
+    const controller = new AbortController();
+    const fetch = createFetch({
+      fetch: async () => json({}, 503),
+      retryOn: (signal) =>
+        createRetryOn({
+          max: 5,
+          isRetriable: () => true,
+          getDelay: () => 10_000,
+          signal,
+        }),
+    });
+
+    const pending = fetch('http://x.test', { signal: controller.signal });
+    await vi.waitFor(() => {
+      expect(vi.getTimerCount()).toBe(1);
+    });
+
+    controller.abort(new Error('cancelled'));
+    await expect(pending).rejects.toThrow('cancelled');
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('RequestOptions accepts a transforming schema', async () => {
+  const schema = type('string.numeric.parse');
+  const options: RequestOptions<any, any, string, string, typeof schema> = {
+    schema,
+  };
+  const fetch = createFetch({ fetch: async () => json('42') });
+
+  const response = await fetch('http://x.test', options);
+  expect(response.jsonData).toBe(42);
+  expectTypeOf(response.jsonData).toEqualTypeOf<number | undefined>();
+});
+
+test('retry() preserves parameter types', async () => {
+  const fn = retry(async (value: string, count: number) => `${value}:${count}`);
+  expectTypeOf(fn).toEqualTypeOf<
+    (value: string, count: number) => Promise<string>
+  >();
+  await expect(fn('ok', 2)).resolves.toBe('ok:2');
 });

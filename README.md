@@ -31,13 +31,14 @@ import {
 const fetch = createFetch({
   getRootUrl: () => 'http://localhost:3000/api',
   timeout: 2_000,
-  retryOn: () =>
+  retryOn: (signal) =>
     createRetryOn({
       max: 3,
       isRetriable: (error) =>
         error instanceof TimeoutError ||
         (error instanceof HttpError && error.response.status === 503),
       getDelay: (attempt) => attempt * 500,
+      signal,
     }),
 });
 
@@ -168,13 +169,14 @@ import {
 
 const fetch = createFetch({
   timeout: 2_000,
-  retryOn: () =>
+  retryOn: (signal) =>
     createRetryOn({
       max: 5,
       isRetriable: (error) =>
         error instanceof TimeoutError ||
         (error instanceof HttpError && error.response.status === 503),
       getDelay: (attempt) => attempt * 500,
+      signal,
     }),
 });
 ```
@@ -192,6 +194,8 @@ await fetch('/a', {
   retryOn: createRetryOn({ max: 3, isRetriable, getDelay }),
 });
 ```
+
+Once a success status has arrived, only `GET` and `HEAD` can be retried — even with a custom `retryOn` (for example if reading the body, transforming, schema validation, or a response interceptor fails).
 
 ## Custom `fetch`
 
@@ -265,7 +269,7 @@ await withTimeout(
 ## Errors
 
 - `HttpError`: response status is outside expected success range
-- `TimeoutError`: request timed out. With JSON parsing on, the time limit includes reading the body. Only `GET` and `HEAD` are retried when a success status has arrived but the body can not be read
+- `TimeoutError`: request timed out. With JSON parsing on, the time limit includes reading the body. Once a success status has arrived, only `GET` and `HEAD` can be retried
 - `ValidationError`: schema validation failed, or the response is not JSON when a schema is given
 
 ## License

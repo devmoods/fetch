@@ -13,10 +13,11 @@ exists() {
 }
 
 exists dist/fetch.d.ts
+exists dist/fetch.d.cts
 exists dist/fetch.js
-exists dist/fetch.cjs.js
+exists dist/fetch.cjs
 
-if [ ! $(find "dist" -maxdepth 1 -type f | wc -l) -eq 3 ]; then
+if [ ! $(find "dist" -maxdepth 1 -type f | wc -l) -eq 4 ]; then
   exit 1;
 fi;
 
