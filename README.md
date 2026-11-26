@@ -201,7 +201,7 @@ Use the `fetch` option to give your own `fetch`, for example a mock in tests:
 const fetch = createFetch({ fetch: myFetch });
 ```
 
-- It is called with a global `Request`, so it must accept one. `fetch` from the `undici` package and `node-fetch` 2 throw on it. In Node.js 18 and newer, use the global `fetch`.
+- It is called with a global `Request`, so it must accept one. `fetch` from the `undici` package and `node-fetch` 2 throw on it. In Node.js, use the global `fetch`.
 - Only standard `RequestInit` fields can be counted on. Other fields, like `next` in Next.js, are not on the `Request` that `fetch` gets.
 
 ## Signal Usage
