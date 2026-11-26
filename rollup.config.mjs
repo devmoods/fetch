@@ -9,7 +9,7 @@ export default [
   {
     input: './src/index.ts',
     external: Object.keys(pkg.peerDependencies || {}),
-    plugins: [esbuild({ minify: true, target: 'es2015' })],
+    plugins: [esbuild({ minify: true, target: 'es2020' })],
     output: [
       {
         file: pkg.main,
@@ -24,9 +24,15 @@ export default [
   {
     input: 'src/index.ts',
     plugins: [dts()],
-    output: {
-      file: pkg.types,
-      format: 'es',
-    },
+    output: [
+      {
+        file: pkg.exports['.'].import.types,
+        format: 'es',
+      },
+      {
+        file: pkg.exports['.'].require.types,
+        format: 'es',
+      },
+    ],
   },
 ];

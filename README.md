@@ -31,13 +31,14 @@ import {
 const fetch = createFetch({
   getRootUrl: () => 'http://localhost:3000/api',
   timeout: 2_000,
-  retryOn: () =>
+  retryOn: (signal) =>
     createRetryOn({
       max: 3,
       isRetriable: (error) =>
         error instanceof TimeoutError ||
         (error instanceof HttpError && error.response.status === 503),
       getDelay: (attempt) => attempt * 500,
+      signal,
     }),
 });
 
@@ -168,13 +169,14 @@ import {
 
 const fetch = createFetch({
   timeout: 2_000,
-  retryOn: () =>
+  retryOn: (signal) =>
     createRetryOn({
       max: 5,
       isRetriable: (error) =>
         error instanceof TimeoutError ||
         (error instanceof HttpError && error.response.status === 503),
       getDelay: (attempt) => attempt * 500,
+      signal,
     }),
 });
 ```

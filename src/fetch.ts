@@ -26,7 +26,7 @@ export interface RequestOptions<
   TTransformedRequestData = TRequestData,
   TResponseData = any,
   TTransformedResponseData = TResponseData,
-  TSchema extends StandardSchemaV1<TTransformedResponseData> = any,
+  TSchema extends StandardSchemaV1<TTransformedResponseData, any> = any,
 > extends RequestInit {
   fetch?: FetchImpl;
 
@@ -38,7 +38,7 @@ export interface RequestOptions<
   timeout?: number;
 
   /**
-   * Function to determine wheter a request should
+   * Function to determine whether a request should
    * be retried given an `Error` object.
    */
   retryOn?: RetryOn;
@@ -78,10 +78,10 @@ export interface HttpResponse<T> extends Response {
 }
 
 /**
- * An Interceptor is a pair of functions receives
- * the `Request` and `Response` object respectivelyl.
+ * An Interceptor is a pair of functions that receive
+ * the `Request` and `Response` object respectively.
  *
- * Typical use cases is to add `Authorization` header
+ * Typical use cases are to add an `Authorization` header
  * or logging.
  */
 export interface FetchInterceptor {
@@ -93,7 +93,7 @@ export interface FetchInterceptor {
  * Options to pass to `createFetch`.
  *
  * Any `RequestOption` set here can be overridden
- * on a per-request basis by the the options
+ * on a per-request basis by the options
  * given to `fetch`.
  */
 export interface FetchClientOptions extends Omit<
@@ -108,7 +108,7 @@ export interface FetchClientOptions extends Omit<
   /**
    * Factory for RetryOn function
    */
-  retryOn?: () => RetryOn;
+  retryOn?: (signal?: AbortSignal) => RetryOn;
 
   /**
    * Default `X-Request-ID`
@@ -149,7 +149,17 @@ const _defaultRetryOn = (signal?: AbortSignal | null) =>
   });
 
 const _defaultGetRequestId = () => {
-  return globalThis.crypto.randomUUID();
+  if (typeof globalThis.crypto.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join(
+    '',
+  );
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 };
 
 /**
@@ -158,7 +168,7 @@ const _defaultGetRequestId = () => {
  * interceptors.
  */
 export function createFetch({
-  fetch: defaultFetch = fetch,
+  fetch: defaultFetch,
   getRootUrl = () => '',
   timeout: defaultTimeout = 0,
   retryOn: defaultRetryOn = _defaultRetryOn,
@@ -167,8 +177,9 @@ export function createFetch({
   getRequestId = _defaultGetRequestId,
   json: defaultUseJson = true,
   transform: defaultTransform = (data) => data,
-  ...defaultOptions
+  ...rawDefaultOptions
 }: FetchClientOptions = {}) {
+  const defaultOptions = omitUndefined(rawDefaultOptions);
   const interceptors: FetchInterceptor[] = [];
 
   function fetchJson<
@@ -223,7 +234,7 @@ export function createFetch({
     const useJson = options.json ?? defaultUseJson;
     const transform = options.transform ?? defaultTransform;
     const rootUrl = await getRootUrl(url);
-    const fetch = options.fetch ?? defaultFetch;
+    const customFetch = options.fetch ?? defaultFetch;
 
     const requestId = getRequestId();
 
@@ -257,11 +268,7 @@ export function createFetch({
       (options.signal === undefined ? defaultOptions.signal : options.signal) ??
       undefined;
 
-    const retryOn =
-      options.retryOn ||
-      (defaultRetryOn === _defaultRetryOn
-        ? _defaultRetryOn(requestSignal)
-        : defaultRetryOn());
+    const retryOn = options.retryOn ?? defaultRetryOn(requestSignal);
 
     const method = options.method ?? defaultOptions.method ?? 'GET';
     const body =
@@ -310,7 +317,9 @@ export function createFetch({
           }
         }
 
-        const response: TResponse = await fetch(request);
+        const response: TResponse = await (customFetch
+          ? customFetch(request)
+          : globalThis.fetch(request));
 
         if (response.body) {
           requestOfBody.set(response.body, request);
@@ -338,11 +347,14 @@ export function createFetch({
         throw error;
       });
 
+      if (isSuccess(response)) {
+        isAnswered = !isSafeMethod;
+      }
+
       const toJsonData = async (json: any) => {
         if (json === undefined) {
           // E.g. an HTML page from a proxy. An empty body is fine (204, `HEAD`).
           if (text && options.schema && isSuccess(response)) {
-            isAnswered = !isSafeMethod;
             throw new ValidationError(
               { issues: [{ message: 'The response is not JSON' }] },
               text,
@@ -691,23 +703,21 @@ export function delay(
 /**
  * Retry the given function until `shouldRetry` returns false.
  */
-export function retry<T>(
-  fn: (...args: any[]) => Promise<T>,
+export function retry<T, TArgs extends any[] = any[]>(
+  fn: (...args: TArgs) => Promise<T>,
   shouldRetry: (error: Error) => Promise<boolean> | boolean = () => true,
 ) {
-  const execute: typeof fn = async (...args) => {
-    try {
-      return await fn(...args);
-    } catch (error: any) {
-      if (await shouldRetry(error)) {
-        return execute(...args);
+  return async (...args: TArgs): Promise<T> => {
+    while (true) {
+      try {
+        return await fn(...args);
+      } catch (error: any) {
+        if (!(await shouldRetry(error))) {
+          throw error;
+        }
       }
-
-      throw error;
     }
   };
-
-  return execute;
 }
 
 /**
