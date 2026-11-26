@@ -1,7 +1,9 @@
 name: CI
 on:
   push:
-    branches: [main]
+    # release/* is the version bump branch from release.yml. Its PR is opened
+    # with GITHUB_TOKEN, which does not start pull_request runs.
+    branches: [main, 'release/**']
   pull_request:
 jobs:
   test:
