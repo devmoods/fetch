@@ -179,6 +179,31 @@ const fetch = createFetch({
 });
 ```
 
+A `createRetryOn` instance keeps its count. If two requests share one, the first can use all the tries and the second gets one. Create a new one for each request, like the function above does. This also goes for a per-request `retryOn`:
+
+```typescript
+// Wrong: both requests share one count
+const retryOn = createRetryOn({ max: 3, isRetriable, getDelay });
+await fetch('/a', { retryOn });
+await fetch('/b', { retryOn }); // gets 1 try
+
+// Right: one instance per request
+await fetch('/a', {
+  retryOn: createRetryOn({ max: 3, isRetriable, getDelay }),
+});
+```
+
+## Custom `fetch`
+
+Use the `fetch` option to give your own `fetch`, for example a mock in tests:
+
+```typescript
+const fetch = createFetch({ fetch: myFetch });
+```
+
+- It is called with a global `Request`, so it must accept one. `fetch` from the `undici` package and `node-fetch` 2 throw on it. In Node.js 18 and newer, use the global `fetch`.
+- Only standard `RequestInit` fields can be counted on. Other fields, like `next` in Next.js, are not on the `Request` that `fetch` gets.
+
 ## Signal Usage
 
 Abort signals work with:
