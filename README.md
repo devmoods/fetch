@@ -195,6 +195,8 @@ await fetch('/a', {
 });
 ```
 
+Once a success status has arrived, only `GET` and `HEAD` can be retried — even with a custom `retryOn` (for example if reading the body, transforming, schema validation, or a response interceptor fails).
+
 ## Custom `fetch`
 
 Use the `fetch` option to give your own `fetch`, for example a mock in tests:
@@ -267,7 +269,7 @@ await withTimeout(
 ## Errors
 
 - `HttpError`: response status is outside expected success range
-- `TimeoutError`: request timed out. With JSON parsing on, the time limit includes reading the body. Only `GET` and `HEAD` are retried when a success status has arrived but the body can not be read
+- `TimeoutError`: request timed out. With JSON parsing on, the time limit includes reading the body. Once a success status has arrived, only `GET` and `HEAD` can be retried
 - `ValidationError`: schema validation failed, or the response is not JSON when a schema is given
 
 ## License
