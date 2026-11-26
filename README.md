@@ -153,6 +153,7 @@ A body that is not JSON, like an HTML page from a proxy, rejects with `Validatio
 ## Retries with `createRetryOn`
 
 `createRetryOn` helps define:
+
 - max attempts
 - which errors are retriable
 - retry delay strategy (linear, exponential, etc.)
@@ -181,6 +182,7 @@ const fetch = createFetch({
 ## Signal Usage
 
 Abort signals work with:
+
 - request cancellation (`fetch('/path', { signal })`)
 - retry delay cancellation (`createRetryOn(...)`)
 - helper utilities (`withTimeout`, `delay`, `timeout`)
