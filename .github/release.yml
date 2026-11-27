@@ -1,0 +1,8 @@
+# Config for generated release notes.
+# https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes
+changelog:
+  exclude:
+    labels:
+      - dependencies
+    authors:
+      - github-actions[bot] # The version bump PRs

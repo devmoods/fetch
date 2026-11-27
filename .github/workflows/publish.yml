@@ -1,0 +1,79 @@
+name: Publish
+
+# Publish @devmoods/fetch to npm when the version in package.json changes on
+# main, and create a GitHub release with a matching tag.
+
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  # Publish by hand when a build failed and the fix did not change package.json
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write # Log in to npm with trusted publishing
+
+concurrency:
+  group: publish
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check if this version is new
+        id: version
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then
+            echo "v$version is already released"
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: pnpm/action-setup@v6
+        if: steps.version.outputs.new == 'true'
+
+      - uses: actions/setup-node@v7
+        if: steps.version.outputs.new == 'true'
+        with:
+          node-version: 24.x
+
+      - name: Install dependencies
+        if: steps.version.outputs.new == 'true'
+        run: pnpm install --frozen-lockfile
+
+      # No npm token. Trusted publishing on npmjs.com allows this repo and
+      # this file name (publish.yml).
+      - name: Publish to npm
+        id: npm
+        if: steps.version.outputs.new == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # A new run after a failed GitHub release must not publish again,
+          # and must tag the commit that was published (gitHead)
+          if commit=$(npm view "@devmoods/fetch@$VERSION" gitHead 2> /dev/null); then
+            echo "$VERSION is already on npm, from commit $commit"
+            if [ -z "$commit" ]; then
+              echo "No commit to tag. Make the GitHub release by hand."
+              exit 1
+            fi
+          else
+            npm publish
+            commit=$GITHUB_SHA
+          fi
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub release
+        if: steps.version.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ steps.version.outputs.version }}
+          COMMIT: ${{ steps.npm.outputs.commit }}
+        run: gh release create "$TAG" --target "$COMMIT" --title "$TAG" --generate-notes
