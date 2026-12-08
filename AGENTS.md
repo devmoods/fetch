@@ -33,8 +33,8 @@ npm. The `publish` job does not trust the `build` job: it reads the version
 from the commit, and checks the packed file before npm reads it (name,
 version, `gitHead`, no `publishConfig`, the rest of `package.json` the same
 as in the commit, and a fixed list of regular files). It can not check the
-code in `dist/`, so a bad build dependency can still change what is
-published. When `files` in `package.json` or the files `postbuild.sh` checks
+code in `dist/` or the text of `README.md` and `LICENSE`, so a bad build
+dependency can still change those. When `files` in `package.json` or the files `postbuild.sh` checks
 change, update the list in `publish.yml` too.
 
 All actions in the workflows are pinned to a full commit SHA, with the
