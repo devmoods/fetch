@@ -21,7 +21,7 @@
   "bugs": {
     "url": "https://github.com/devmoods/fetch/issues"
   },
-  "version": "4.3.1",
+  "version": "4.3.2",
   "packageManager": "pnpm@12.16.1",
   "type": "module",
   "sideEffects": false,
