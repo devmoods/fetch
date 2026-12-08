@@ -2,6 +2,14 @@ name: Publish
 
 # Publish @devmoods/fetch to npm when the version in package.json changes on
 # main, and create a GitHub release with a matching tag.
+#
+# Two jobs, so only a few steps can log in to npm:
+# - build installs the dependencies and packs the package. It can not log in
+#   to npm.
+# - publish gets the packed package (no checkout, no install, no build) and
+#   publishes it. It runs in the npm environment, which only allows main.
+#   It does not trust what build gives it: it reads the version from the
+#   commit, and checks the package before npm reads it.
 
 on:
   push:
@@ -10,70 +18,228 @@ on:
   # Publish by hand when a build failed and the fix did not change package.json
   workflow_dispatch:
 
-permissions:
-  contents: write
-  id-token: write # Log in to npm with trusted publishing
+permissions: {}
 
+# One run at a time. A run can wait for approval if the npm environment asks
+# for it, so let the next runs wait in line instead of cancelling them, or a
+# version could be skipped.
 concurrency:
   group: publish
+  queue: max
 
 jobs:
-  publish:
+  build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      new: ${{ steps.version.outputs.new }}
+      published: ${{ steps.npm.outputs.published }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Keep the token out of .git/config while dependencies install and
+          # build
+          persist-credentials: false
 
       - name: Check if this version is new
         id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(node -p 'require("./package.json").version')
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" --silent 2> /dev/null; then
             echo "v$version is already released"
             echo "new=false" >> "$GITHUB_OUTPUT"
           else
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: pnpm/action-setup@v6
-        if: steps.version.outputs.new == 'true'
-
-      - uses: actions/setup-node@v7
+      # Same npm as the publish job, for the npm check below
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.version.outputs.new == 'true'
         with:
           node-version: 24.x
 
-      - name: Install dependencies
-        if: steps.version.outputs.new == 'true'
-        run: pnpm install --frozen-lockfile
-
-      # No npm token. Trusted publishing on npmjs.com allows this repo and
-      # this file name (publish.yml).
-      - name: Publish to npm
+      # Skip the build when an earlier run published this version, but did not
+      # make the GitHub release. The publish job only makes the release then.
+      - name: Check if this version is on npm
         id: npm
         if: steps.version.outputs.new == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          # A new run after a failed GitHub release must not publish again,
-          # and must tag the commit that was published (gitHead)
-          if commit=$(npm view "@devmoods/fetch@$VERSION" gitHead 2> /dev/null); then
+          if out=$(npm view "@devmoods/fetch@$VERSION" gitHead --json 2> /dev/null); then
+            echo "$VERSION is already on npm"
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          elif [ "$(jq -r '.error.code // empty' <<< "$out" 2> /dev/null)" = E404 ]; then
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "$out"
+            echo "Could not check npm. Run Publish again."
+            exit 1
+          fi
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.npm.outputs.published == 'false'
+
+      - name: Install dependencies
+        if: steps.npm.outputs.published == 'false'
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        if: steps.npm.outputs.published == 'false'
+        run: pnpm build
+
+      # npm only sets gitHead itself when it publishes a folder, not a packed
+      # file. Set it here, so a new run can find the published commit.
+      - name: Pack
+        if: steps.npm.outputs.published == 'false'
+        run: |
+          npm pkg set gitHead="$GITHUB_SHA"
+          mkdir -p "$RUNNER_TEMP/package"
+          tarball=$(npm pack --pack-destination "$RUNNER_TEMP/package" --json | jq -r '.[0].filename')
+          mv "$RUNNER_TEMP/package/$tarball" "$RUNNER_TEMP/package/package.tgz"
+
+      # Kept longer than the 30 days a run can wait for approval
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.npm.outputs.published == 'false'
+        with:
+          name: package
+          path: ${{ runner.temp }}/package/package.tgz
+          if-no-files-found: error
+          retention-days: 35
+
+  publish:
+    needs: build
+    if: needs.build.outputs.new == 'true'
+    runs-on: ubuntu-latest
+    # Only main can deploy to it.
+    environment: npm
+    permissions:
+      contents: write # Create the GitHub release
+      id-token: write # Log in to npm with trusted publishing
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.x
+
+      # From the commit, not from the build job
+      - name: Read the version
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$GITHUB_SHA" | jq -r .version)
+          if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Unexpected version in package.json: $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # A new run after a failed GitHub release must not publish again, and
+      # must tag the commit that was published (gitHead). Check here, not only
+      # in build, as "Re-run failed jobs" reuses the output of build.
+      - name: Check if this version is on npm
+        id: npm
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if out=$(npm view "@devmoods/fetch@$VERSION" gitHead --json 2> /dev/null); then
+            commit=$(jq -r '. // empty' <<< "$out")
             echo "$VERSION is already on npm, from commit $commit"
             if [ -z "$commit" ]; then
               echo "No commit to tag. Make the GitHub release by hand."
               exit 1
             fi
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          elif [ "$(jq -r '.error.code // empty' <<< "$out" 2> /dev/null)" = E404 ]; then
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           else
-            npm publish
-            commit=$GITHUB_SHA
+            echo "$out"
+            echo "Could not check npm. Run this job again."
+            exit 1
           fi
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.npm.outputs.published == 'false'
+        with:
+          name: package
+          path: ${{ runner.temp }}/package
+
+      # The build job ran code from dependencies, so check what it made
+      # before npm reads it: one plain file, and the right name, version and
+      # commit, and no publishConfig (it can change the registry). The
+      # manifest is read with npm's own pacote and the options npm publish
+      # uses, so it is the same one npm publishes, however the file is made.
+      - name: Check the package
+        if: steps.npm.outputs.published == 'false'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          tarball="$RUNNER_TEMP/package/package.tgz"
+          if [ -L "$tarball" ] || [ ! -f "$tarball" ]; then
+            echo "package.tgz from the build job is not a plain file"
+            exit 1
+          fi
+          PACOTE="$(npm root -g)/npm/node_modules/pacote" TARBALL="$tarball" node <<'JS'
+          const { PACOTE, TARBALL, VERSION, GITHUB_SHA } = process.env
+          require(PACOTE)
+            .manifest(`file:${TARBALL}`, { fullMetadata: true, fullReadJson: true })
+            .then((m) => {
+              const ok =
+                m.name === '@devmoods/fetch' &&
+                m.version === VERSION &&
+                m.gitHead === GITHUB_SHA &&
+                !('publishConfig' in m)
+              if (!ok) {
+                console.log(`package.tgz has ${JSON.stringify({ name: m.name, version: m.version, gitHead: m.gitHead, publishConfig: m.publishConfig })}`)
+                console.log(`Expected name @devmoods/fetch, version ${VERSION}, gitHead ${GITHUB_SHA} and no publishConfig`)
+                process.exit(1)
+              }
+            })
+            .catch((error) => {
+              console.log(`Could not read package.tgz: ${error.message}`)
+              process.exit(1)
+            })
+          JS
+
+      # No npm token. Trusted publishing on npmjs.com allows this repo, this
+      # file name (publish.yml) and the npm environment. Nothing is built
+      # here, and --ignore-scripts makes sure no package script runs.
+      - name: Publish to npm
+        if: steps.npm.outputs.published == 'false'
+        run: npm publish "$RUNNER_TEMP/package/package.tgz" --ignore-scripts --registry https://registry.npmjs.org/
 
       - name: Create GitHub release
-        if: steps.version.outputs.new == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           TAG: v${{ steps.version.outputs.version }}
           COMMIT: ${{ steps.npm.outputs.commit }}
-        run: gh release create "$TAG" --target "$COMMIT" --title "$TAG" --generate-notes
+        run: |
+          # A re-run, or a tag made while this run waited for approval, can
+          # find the tag already there. GitHub ignores --target then, so check
+          # that the tag is on the published commit.
+          ref=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq '.[] | select(.ref == "refs/tags/" + env.TAG) | .ref')
+          if [ -n "$ref" ]; then
+            tagged=$(gh api "repos/$GH_REPO/commits/$ref" --jq .sha)
+            if [ "$tagged" != "$COMMIT" ]; then
+              echo "$TAG is on commit $tagged, but npm has $COMMIT. Fix the tag by hand."
+              exit 1
+            fi
+            if out=$(gh api "repos/$GH_REPO/releases/tags/$TAG" 2> /dev/null); then
+              echo "The release $TAG is already made"
+              exit 0
+            elif [ "$(jq -r '.status // empty' <<< "$out" 2> /dev/null)" != 404 ]; then
+              echo "$out"
+              echo "Could not check the GitHub release. Run this job again."
+              exit 1
+            fi
+          fi
+          gh release create "$TAG" --target "$COMMIT" --title "$TAG" --generate-notes
