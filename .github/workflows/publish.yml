@@ -125,14 +125,17 @@ jobs:
         with:
           node-version: 24.x
 
-      # From the commit, not from the build job
+      # From the commit, not from the build job. package.json is kept in
+      # $RUNNER_TEMP/commit for the package check.
       - name: Read the version
         id: version
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          version=$(gh api -H 'Accept: application/vnd.github.raw+json' \
-            "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$GITHUB_SHA" | jq -r .version)
+          mkdir -p "$RUNNER_TEMP/commit"
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$GITHUB_SHA" > "$RUNNER_TEMP/commit/package.json"
+          version=$(jq -r .version "$RUNNER_TEMP/commit/package.json")
           if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Unexpected version in package.json: $version"
             exit 1
@@ -173,9 +176,11 @@ jobs:
 
       # The build job ran code from dependencies, so check what it made
       # before npm reads it: one plain file, and the right name, version and
-      # commit, and no publishConfig (it can change the registry). The
-      # manifest is read with npm's own pacote and the options npm publish
-      # uses, so it is the same one npm publishes, however the file is made.
+      # commit, and no publishConfig (it can change the registry). The rest
+      # of the manifest must be the same as package.json in the commit, so
+      # the build can not add scripts (like postinstall), dependencies or bin.
+      # Both are read with npm's own pacote and the options npm publish uses,
+      # so it is the same manifest npm publishes, however the file is made.
       - name: Check the package
         if: steps.npm.outputs.published == 'false'
         env:
@@ -187,10 +192,34 @@ jobs:
             exit 1
           fi
           PACOTE="$(npm root -g)/npm/node_modules/pacote" TARBALL="$tarball" node <<'JS'
-          const { PACOTE, TARBALL, VERSION, GITHUB_SHA } = process.env
-          require(PACOTE)
-            .manifest(`file:${TARBALL}`, { fullMetadata: true, fullReadJson: true })
-            .then((m) => {
+          const { PACOTE, TARBALL, RUNNER_TEMP, VERSION, GITHUB_SHA } = process.env
+          const pacote = require(PACOTE)
+          const options = { fullMetadata: true, fullReadJson: true }
+
+          // Leave out what npm adds when it reads a manifest (_id,
+          // _integrity, readme and so on), and gitHead, which only the build
+          // job sets. Sort the keys so the order does not matter.
+          const comparable = (value) =>
+            Array.isArray(value)
+              ? value.map(comparable)
+              : value && typeof value === 'object'
+                ? Object.fromEntries(
+                    Object.keys(value)
+                      .filter((key) => !key.startsWith('_') && !['gitHead', 'readme', 'readmeFilename'].includes(key))
+                      .sort()
+                      .map((key) => [key, comparable(value[key])]),
+                  )
+                : value
+
+          Promise.all([
+            pacote.manifest(`file:${TARBALL}`, options).catch((error) => {
+              throw new Error(`Could not read package.tgz: ${error.message}`)
+            }),
+            pacote.manifest(`file:${RUNNER_TEMP}/commit`, options).catch((error) => {
+              throw new Error(`Could not read package.json from the commit: ${error.message}`)
+            }),
+          ])
+            .then(([m, commit]) => {
               const ok =
                 m.name === '@devmoods/fetch' &&
                 m.version === VERSION &&
@@ -201,9 +230,17 @@ jobs:
                 console.log(`Expected name @devmoods/fetch, version ${VERSION}, gitHead ${GITHUB_SHA} and no publishConfig`)
                 process.exit(1)
               }
+              const packed = JSON.stringify(comparable(m), null, 2)
+              const expected = JSON.stringify(comparable(commit), null, 2)
+              if (packed !== expected) {
+                console.log('package.json in package.tgz is not the same as in the commit')
+                console.log(`package.tgz:\n${packed}`)
+                console.log(`Commit:\n${expected}`)
+                process.exit(1)
+              }
             })
             .catch((error) => {
-              console.log(`Could not read package.tgz: ${error.message}`)
+              console.log(error.message)
               process.exit(1)
             })
           JS
