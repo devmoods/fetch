@@ -181,6 +181,9 @@ jobs:
       # the build can not add scripts (like postinstall), dependencies or bin.
       # Both are read with npm's own pacote and the options npm publish uses,
       # so it is the same manifest npm publishes, however the file is made.
+      # The list of files is fixed too, so the build can not add a file like
+      # npm-shrinkwrap.json (it pins what users install). Update the list
+      # when files in package.json or postbuild.sh changes.
       - name: Check the package
         if: steps.npm.outputs.published == 'false'
         env:
@@ -191,25 +194,53 @@ jobs:
             echo "package.tgz from the build job is not a plain file"
             exit 1
           fi
+          expected='package/LICENSE
+          package/README.md
+          package/dist/fetch.cjs
+          package/dist/fetch.d.cts
+          package/dist/fetch.d.ts
+          package/dist/fetch.js
+          package/package.json'
+          actual=$(tar -tzf "$tarball" | LC_ALL=C sort)
+          if [ "$actual" != "$expected" ]; then
+            echo "package.tgz has other files than expected:"
+            echo "$actual"
+            exit 1
+          fi
+          # Only regular files, no links or folders
+          if tar -tvzf "$tarball" | grep -qv '^-'; then
+            echo "package.tgz has entries that are not regular files:"
+            tar -tvzf "$tarball"
+            exit 1
+          fi
           PACOTE="$(npm root -g)/npm/node_modules/pacote" TARBALL="$tarball" node <<'JS'
           const { PACOTE, TARBALL, RUNNER_TEMP, VERSION, GITHUB_SHA } = process.env
           const pacote = require(PACOTE)
           const options = { fullMetadata: true, fullReadJson: true }
 
-          // Leave out what npm adds when it reads a manifest (_id,
-          // _integrity, readme and so on), and gitHead, which only the build
-          // job sets. Sort the keys so the order does not matter.
-          const comparable = (value) =>
+          // Sort the keys so the order does not matter
+          const sorted = (value) =>
             Array.isArray(value)
-              ? value.map(comparable)
+              ? value.map(sorted)
               : value && typeof value === 'object'
                 ? Object.fromEntries(
                     Object.keys(value)
-                      .filter((key) => !key.startsWith('_') && !['gitHead', 'readme', 'readmeFilename'].includes(key))
                       .sort()
-                      .map((key) => [key, comparable(value[key])]),
+                      .map((key) => [key, sorted(value[key])]),
                   )
                 : value
+
+          // Leave out what npm adds at the top when it reads a manifest (_id,
+          // _integrity, readme and so on), and gitHead, which only the build
+          // job sets
+          const comparable = (manifest) =>
+            sorted(
+              Object.fromEntries(
+                Object.entries(manifest).filter(
+                  ([key]) => !key.startsWith('_') && !['gitHead', 'readme', 'readmeFilename'].includes(key),
+                ),
+              ),
+            )
 
           Promise.all([
             pacote.manifest(`file:${TARBALL}`, options).catch((error) => {
