@@ -1,6 +1,14 @@
 {
   "name": "@devmoods/fetch",
   "description": "JSON-friendly wrapper around the Fetch API with timeouts and automatic retries",
+  "keywords": [
+    "fetch",
+    "http",
+    "json",
+    "retry",
+    "timeout",
+    "standard-schema"
+  ],
   "author": {
     "name": "hanse",
     "email": "hanse@koren.im"
@@ -8,6 +16,10 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/devmoods/fetch.git"
+  },
+  "homepage": "https://github.com/devmoods/fetch#readme",
+  "bugs": {
+    "url": "https://github.com/devmoods/fetch/issues"
   },
   "version": "4.3.1",
   "packageManager": "pnpm@12.16.1",
@@ -26,7 +38,8 @@
         "types": "./dist/fetch.d.cts",
         "default": "./dist/fetch.cjs"
       }
-    }
+    },
+    "./package.json": "./package.json"
   },
   "license": "MIT",
   "files": [
