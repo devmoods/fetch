@@ -1,7 +1,8 @@
 name: Release
 
-# Open a PR that bumps the version of @devmoods/fetch.
-# When the PR is merged, the Publish workflow publishes the new version.
+# Open a PR that bumps the version of @devmoods/fetch. When the PR is merged,
+# the Publish workflow publishes the new version. The work is done by the
+# reusable workflow in devmoods/actions, see its README.
 
 on:
   workflow_dispatch:
@@ -14,75 +15,22 @@ on:
         options: [minor, patch]
         default: minor
 
-permissions:
-  contents: write # Generate release notes
-  pull-requests: write
+permissions: {}
+
+# Two runs at the same time could both open a PR for the same branch
+concurrency:
+  group: release
+  queue: max
 
 jobs:
-  bump:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Only release from main
-        if: github.ref != 'refs/heads/main'
-        run: |
-          echo "Run this workflow from main, not $GITHUB_REF_NAME"
-          exit 1
-
-      # Push with a deploy key, so the push starts CI on the bump PR. Pushes
-      # made with GITHUB_TOKEN don't start other workflows.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24.x
-
-      - name: Bump version
-        id: version
-        env:
-          BUMP: ${{ inputs.bump }}
-        run: |
-          previous=$(node -p 'require("./package.json").version')
-          version=$(npm version "$BUMP" --no-git-tag-version)
-          version="${version#v}"
-          echo "Bumping $previous to $version"
-          echo "previous=$previous" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - name: Open PR
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PREVIOUS: ${{ steps.version.outputs.previous }}
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          branch="release/v$VERSION"
-
-          # Show the coming release notes in the PR
-          notes=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
-            -f tag_name="v$VERSION" \
-            -f target_commitish="$GITHUB_SHA" \
-            -f previous_tag_name="v$PREVIOUS" \
-            --jq .body)
-
-          # Only this workflow writes to the branch. Force the push, so a new
-          # run works when an earlier one left the branch behind.
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git switch -c "$branch"
-          git commit -am "$VERSION"
-          git push --force origin "$branch"
-
-          body=$(printf '%s\n\n%s' \
-            'Merge this PR to publish the new version. The release notes below go into the GitHub release.' \
-            "$notes")
-
-          # A new run updates the PR that is already open
-          pr=$(gh pr list --head "$branch" --base main --state open --json number --jq '.[].number')
-          if [ -n "$pr" ]; then
-            gh api --method PATCH "repos/$GITHUB_REPOSITORY/pulls/$pr" -f body="$body" --jq .html_url
-          else
-            # Needs the repo setting "Allow GitHub Actions to create and approve
-            # pull requests"
-            gh pr create --base main --head "$branch" --title "$VERSION" --body "$body"
-          fi
+  release:
+    uses: devmoods/actions/.github/workflows/npm-release.yml@c010b385962294ddd5431aedabbcaf2ad08e403a # v1.0.0
+    permissions:
+      contents: write # Make the release notes with GitHub
+      pull-requests: write
+    with:
+      bump: ${{ inputs.bump }}
+      node-version: 26.x
+    secrets:
+      # Push with a deploy key, so the push starts CI on the bump PR
+      RELEASE_DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
