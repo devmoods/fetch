@@ -11,6 +11,10 @@ Do not edit the version in `package.json` or run `npm publish` by hand.
 and `npm-publish.yml` in devmoods/actions. Its README says how they work and
 what they check. Only the inputs are here.
 
+Do not say a release step is missing before you check what is there. The
+user has released from the GitHub UI before. Read `release.yml`,
+`publish.yml` and the steps below first.
+
 1. Run the Release workflow (`release.yml`) on `main` and pick `patch` (bug
    fixes) or `minor` (new features). Major versions are left out on purpose.
    Make that bump PR by hand, only when the user asks for it.
