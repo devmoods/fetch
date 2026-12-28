@@ -3,6 +3,14 @@
 `@devmoods/fetch` is a JSON-friendly wrapper around the Fetch API, with
 timeouts and retries. It is built with Rollup and published from `dist/`.
 
+## Pull requests
+
+Do not post on GitHub yourself (no `gh pr create`, `gh pr comment` or
+`git push`). Commit your work and run `hagos ship`. It pushes, opens or
+updates the PR, and posts your replies to PR comments. Write the replies in
+`.hagos/pr-replies.json` and the PR title and body in `.hagos/pr.md`.
+If `hagos ship` refuses or is not there, tell the user.
+
 ## Releases
 
 Do not edit the version in `package.json` or run `npm publish` by hand.
