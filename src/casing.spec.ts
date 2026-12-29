@@ -122,12 +122,15 @@ test('trailing _', () =>
 test('bigint', () => expect(snakeToCamelCase({ a: 1n })).toEqual({ a: 1n }));
 
 test('Map', () =>
-  expect(snakeToCamelCase({ a: new Map([[1, 2]]) } as any)).toEqual({
+  expect(snakeToCamelCase({ a: new Map([[1, 2]]) })).toEqual({
     a: new Map([[1, 2]]),
   }));
 
 test('__proto__', () => {
-  const r: any = camelToSnakeCase(JSON.parse('{"__proto__":{"admin":true}}'));
+  const r: { admin?: boolean } = camelToSnakeCase(
+    JSON.parse('{"__proto__":{"admin":true}}'),
+  );
+
   expect(r.admin).toBe(undefined);
 });
 
@@ -144,7 +147,9 @@ test('types match the runtime keys', () => {
     a__b: 1,
     1: 1,
   } as const);
+
   expect(Object.keys(camel)).toEqual(['1', 'id', 'fooBar', 'fooBaz', 'aB']);
+
   expectTypeOf<keyof typeof camel>().toEqualTypeOf<
     1 | 'id' | 'fooBar' | 'fooBaz' | 'aB'
   >();
@@ -155,7 +160,9 @@ test('types match the runtime keys', () => {
     FooBar: 1,
     1: 1,
   } as const);
+
   expect(Object.keys(snake)).toEqual(['1', 'a0', 'user_name', 'foo_bar']);
+
   expectTypeOf<keyof typeof snake>().toEqualTypeOf<
     1 | 'a0' | 'user_name' | 'foo_bar'
   >();
@@ -175,9 +182,11 @@ test('long keys', () => {
   const snake = camelToSnakeCase({
     paymentMethodBillingAddressPostalCodeVerificationStatus: 1,
   } as const);
+
   expect(Object.keys(snake)).toEqual([
     'payment_method_billing_address_postal_code_verification_status',
   ]);
+
   expectTypeOf(snake).toEqualTypeOf<{
     readonly payment_method_billing_address_postal_code_verification_status: 1;
   }>();

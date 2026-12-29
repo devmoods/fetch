@@ -86,6 +86,7 @@ test('example', async () => {
     ]);
 
     const snakeCased = camelToSnakeCase(response.jsonData!);
+
     expect(snakeCased[0]).toEqual({
       user_id: 1,
       id: 1,
@@ -95,6 +96,7 @@ test('example', async () => {
     expect(snakeCased[0].user_id).toEqual(1);
 
     const camelCased = snakeToCamelCase(snakeCased);
+
     expect(camelCased[0]).toEqual({
       userId: 1,
       id: 1,
