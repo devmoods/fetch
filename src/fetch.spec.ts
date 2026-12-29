@@ -2113,6 +2113,25 @@ test('RequestOptions accepts a transforming schema', async () => {
   expectTypeOf(response.jsonData).toEqualTypeOf<number | undefined>();
 });
 
+test('RequestOptions without type arguments gives `any` data', async () => {
+  const options: RequestOptions = {
+    transform: (data: { id: number }) => data.id,
+  };
+  const fetch = createFetch({ fetch: async () => json({ id: 1 }) });
+
+  const response = await fetch('http://x.test', options);
+
+  expect(response.jsonData).toBe(1);
+
+  expectTypeOf(response.jsonData).toBeAny();
+});
+
+test('retry<T>() takes a function with parameters', async () => {
+  const fn = retry<string>(async (value: string) => value);
+
+  await expect(fn('ok')).resolves.toBe('ok');
+});
+
 test('retry() preserves parameter types', async () => {
   const fn = retry(async (value: string, count: number) => `${value}:${count}`);
 
