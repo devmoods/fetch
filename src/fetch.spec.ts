@@ -1,6 +1,12 @@
 import * as crypto from 'node:crypto';
 import EventEmitter from 'node:events';
-import { type IncomingMessage, createServer } from 'node:http';
+import {
+  type IncomingMessage,
+  type RequestListener,
+  type ServerResponse,
+  createServer,
+} from 'node:http';
+import { type AddressInfo } from 'node:net';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 
@@ -18,6 +24,7 @@ import {
 
 import { snakeToCamelCase } from './casing';
 import {
+  type FetchClientOptions,
   HttpError,
   type HttpResponse,
   type RequestOptions,
@@ -47,7 +54,7 @@ async function createMockEndpoint<TResponse, TRequestBody>(
   endpoint: MockEndpoint<TResponse, TRequestBody>,
 ) {
   const server = createServer((req, res) => {
-    const chunks: any[] = [];
+    const chunks: Buffer[] = [];
     req.on('data', (chunk) => chunks.push(chunk));
     req.on('end', async () => {
       const data = Buffer.concat(chunks).toString('utf-8');
@@ -65,13 +72,14 @@ async function createMockEndpoint<TResponse, TRequestBody>(
 
   server.listen(0);
   await EventEmitter.once(server, 'listening');
-  const { port } = server.address() as any;
+  const { port } = server.address() as AddressInfo;
 
   return { getRootUrl: () => `http://localhost:${port}`, server };
 }
 
 test('construct createFetch', async () => {
   const fetch = createFetch();
+
   expect(fetch).toBeDefined();
 
   await expect(fetch('http://localhost:3000')).rejects.toThrow();
@@ -90,6 +98,7 @@ test('should parse JSON', async () => {
   });
 
   const response = await fetch('/api');
+
   expect(response.jsonData).toEqual({ message: 'Hello World' });
 
   await expect(response.text()).resolves.toEqual(
@@ -297,6 +306,7 @@ test('interceptors', async () => {
   });
 
   let response = await fetch('/api');
+
   expect(response.jsonData).toEqual({ message: 'Hello World' });
 
   expect(requestInterceptor).toHaveBeenCalled();
@@ -352,9 +362,9 @@ test('retry() preserves args across retries', async () => {
 test('TimeoutError', () => {
   try {
     throw new TimeoutError('test');
-  } catch (error: any) {
+  } catch (error) {
     expect(error).toBeInstanceOf(TimeoutError);
-    expect(error.name).toEqual('TimeoutError');
+    expect((error as Error).name).toEqual('TimeoutError');
   }
 });
 
@@ -371,6 +381,7 @@ test('HttpError has correct name and message', async () => {
   });
 
   const error = await fetch('/api/resource').catch((e) => e);
+
   expect(error).toBeInstanceOf(HttpError);
   expect(error.name).toEqual('HttpError');
   expect(error.message).toMatch(/404/);
@@ -380,6 +391,7 @@ test('HttpError has correct name and message', async () => {
 test('HttpError does not need a type argument', () => {
   const error: HttpError = new HttpError(new Response(null, { status: 404 }));
 
+  // oxlint-disable-next-line typescript/no-explicit-any -- the default is `any`
   expectTypeOf(error).toEqualTypeOf<HttpError<any>>();
   expectTypeOf(error.response.jsonData).toBeAny();
 });
@@ -536,7 +548,7 @@ test('fetch abort cancels streaming response body after headers', async () => {
   });
   server.listen(0);
   await EventEmitter.once(server, 'listening');
-  const { port } = server.address() as any;
+  const { port } = server.address() as AddressInfo;
 
   try {
     const fetch = createFetch({
@@ -548,6 +560,7 @@ test('fetch abort cancels streaming response body after headers', async () => {
     const response = await fetch('/sse', { signal: controller.signal });
     const reader = response.body!.getReader();
     const first = await reader.read();
+
     expect(new TextDecoder().decode(first.value)).toContain('data: hello');
 
     const pendingRead = reader.read();
@@ -648,7 +661,7 @@ test('fetch() async transform', async () => {
     await fetch('/api', { transform }),
     await fetch('/api', { transform: { response: transform } }),
     await fetch('/api', { transform, schema }),
-    await fetch<Raw, any, User>('/api', { transform }),
+    await fetch<Raw, unknown, User>('/api', { transform }),
     await fetch('/api', {
       transform: (d: Raw): PromiseLike<User> => transform(d),
     }),
@@ -685,10 +698,10 @@ test('fetch() async transform', async () => {
       transform: async (d: Raw) =>
         d.first_name ? Promise.resolve(1) : Promise.resolve('a' as const),
     }),
-    await fetch<Raw, any, number | 'a'>('/api', {
+    await fetch<Raw, unknown, number | 'a'>('/api', {
       transform: (d) => (d.first_name ? Promise.resolve(1) : 'a'),
     }),
-    await fetch<Raw, any, number | 'a'>('/api', {
+    await fetch<Raw, unknown, number | 'a'>('/api', {
       transform: (d) =>
         d.first_name ? Promise.resolve(1) : Promise.resolve('a' as const),
     }),
@@ -698,10 +711,12 @@ test('fetch() async transform', async () => {
   expectTypeOf(mixed[1].jsonData).toEqualTypeOf<number | 'a' | undefined>();
   expectTypeOf(mixed[2].jsonData).toEqualTypeOf<number | 'a' | undefined>();
   expectTypeOf(mixed[3].jsonData).toEqualTypeOf<number | 'a' | undefined>();
+
   expect(mixed.map((r) => r.jsonData)).toEqual([1, 1, 1, 1]);
 
   // @ts-expect-error the schema does not match the transformed data
   const invalid = fetch('/api', { schema, transform: async () => ({ m: 1 }) });
+
   await expect(invalid).rejects.toThrow(ValidationError);
 });
 
@@ -735,7 +750,7 @@ test('fetch() in a generic function', async () => {
   }
 
   function validate<T, S extends StandardSchemaV1<T>>(url: string, schema: S) {
-    return fetch<T, any, T, any, S>(url, { schema });
+    return fetch<T, unknown, T, unknown, S>(url, { schema });
   }
 
   expect((await get<number>('/api')).jsonData).toEqual(1);
@@ -775,6 +790,7 @@ test('fetch() transform with a generic', async () => {
   }
 
   type Data = NonNullable<(typeof responses)[number]['jsonData']>;
+
   expectTypeOf<Data>().toEqualTypeOf<Camel>();
 });
 
@@ -789,6 +805,7 @@ test('fetch() transform with a generic with optional keys', async () => {
   );
 
   expect(response.jsonData).toEqual({ id: 1, fooBar: 'john' });
+
   expectTypeOf(response.jsonData!).toEqualTypeOf<{
     id: number;
     fooBar?: string;
@@ -805,8 +822,11 @@ test('fetch() transform with a generic keeps the type if it fits', async () => {
   });
   const url = 'http://x.test';
 
+  // oxlint-disable-next-line typescript/no-explicit-any -- the result of `transform` must be `any`
   const response = await fetch<Raw>(url, { transform: (x: any) => x.data });
+
   expect(response.jsonData).toEqual({ foo_bar: 'john' });
+
   expectTypeOf(response.jsonData!).toEqualTypeOf<Raw>();
 
   // @ts-expect-error The result is not `Raw`, or `Raw` in camelCase.
@@ -826,6 +846,7 @@ test('fetch() schema', async () => {
   const response = await fetch('/api', { schema: user });
 
   const data = response.jsonData!;
+
   expectTypeOf(data).toEqualTypeOf<{ name: string }>();
 });
 
@@ -847,6 +868,7 @@ test('fetch() schema + transform', async () => {
   });
 
   const data = response.jsonData!;
+
   expectTypeOf(data).toEqualTypeOf<{ fooBar: string }>();
 });
 
@@ -1018,6 +1040,7 @@ test('withTimeout handles a late rejection from fn', async () => {
     ).rejects.toThrow(TimeoutError);
 
     await delay(60);
+
     expect(onUnhandled).not.toHaveBeenCalled();
   } finally {
     process.off('unhandledRejection', onUnhandled);
@@ -1035,6 +1058,7 @@ test.each([500, 0])(
       const removed = vi.spyOn(AbortSignal.prototype, 'removeEventListener');
 
       await withTimeout(async () => 'ok', ms, { signal });
+
       await expect(
         withTimeout(
           () => {
@@ -1046,6 +1070,7 @@ test.each([500, 0])(
       ).rejects.toThrow('sync');
 
       const listeners = added.mock.calls.map(([, listener]) => listener);
+
       expect(listeners).toHaveLength(1);
       expect(removed.mock.calls.map(([, listener]) => listener)).toContain(
         listeners[0],
@@ -1115,6 +1140,7 @@ describe('without AbortSignal.any', () => {
     const removed = vi.spyOn(signal, 'removeEventListener');
 
     await withTimeout(async () => 'ok', 500, { signal });
+
     await expect(
       withTimeout(
         () => {
@@ -1129,6 +1155,7 @@ describe('without AbortSignal.any', () => {
     );
 
     const listeners = added.mock.calls.map(([, listener]) => listener);
+
     expect(listeners).toHaveLength(3);
     expect(removed.mock.calls.map(([, listener]) => listener)).toEqual(
       listeners,
@@ -1146,10 +1173,12 @@ describe('without AbortSignal.any', () => {
     const { signal } = controller;
 
     const response = await fetch('/api', { signal });
+
     expect(response.jsonData).toEqual({ ok: true });
 
     const pending = fetch('/slow', { signal });
     setTimeout(() => controller.abort(new Error('caller aborted')), 20);
+
     await expect(pending).rejects.toThrow('caller aborted');
   });
 });
@@ -1307,6 +1336,7 @@ describe('without signal.reason', () => {
     const fetch = createFetch({ getRootUrl, timeout: 200 });
 
     const response = await fetch('/api');
+
     expect(response.jsonData).toEqual({ ok: true });
     expect(onRequest).toHaveBeenCalledTimes(2);
   });
@@ -1321,6 +1351,7 @@ describe('without signal.reason', () => {
 
     const pending = fetch('/api', { signal: controller.signal });
     setTimeout(() => controller.abort(), 20);
+
     await expect(pending).rejects.toEqual(new Error('Aborted'));
   });
 });
@@ -1349,23 +1380,26 @@ test('timeout() with already-aborted signal rejects start() immediately', async 
   const { start, clear } = timeout(1000, { signal: controller.signal });
 
   await expect(start()).rejects.toThrow('pre-aborted');
+
   clear();
 });
 
-const json = (d: any, status = 200) =>
+const json = (d: unknown, status = 200) =>
   new Response(JSON.stringify(d), { status });
-async function serve(h: any) {
+
+async function serve(h: RequestListener) {
   const s = createServer(h);
   s.listen(0);
   await EventEmitter.once(s, 'listening');
-  return `http://localhost:${(s.address() as any).port}`;
+  return `http://localhost:${(s.address() as AddressInfo).port}`;
 }
-const cap = (init: any, opts: any) => {
+
+const cap = (init: FetchClientOptions, opts: RequestOptions) => {
   let r!: Request;
   const f = createFetch({
     ...init,
-    fetch: async (x: any) => {
-      r = x;
+    fetch: async (x) => {
+      r = x as Request;
       return json({});
     },
   });
@@ -1399,11 +1433,13 @@ test('referrerPolicy', async () => {
     {},
     { referrerPolicy: 'no-referrer', referrer: 'about:client' },
   );
+
   expect(r.referrerPolicy).toBe('no-referrer');
 });
 
 test('schema on error response', async () => {
   const f = createFetch({ fetch: async () => json({ e: 1 }, 404) });
+
   await expect(
     f('http://x.test', { schema: type({ name: 'string' }) }),
   ).rejects.toThrow(HttpError);
@@ -1411,39 +1447,45 @@ test('schema on error response', async () => {
 
 test('transform throws on error response', async () => {
   const f = createFetch({ fetch: async () => json({ e: 1 }, 404) });
+
   await expect(
-    f('http://x.test', { transform: (d: any) => d.items.map((x: any) => x) }),
+    f('http://x.test', {
+      transform: (d: { items: unknown[] }) => d.items.map((x) => x),
+    }),
   ).rejects.toThrow(HttpError);
 });
 
 test('timeout while body stalls', { timeout: 1500 }, async () => {
-  const u = await serve((_: any, res: any) => {
+  const u = await serve((_, res) => {
     res.writeHead(200);
     res.write('{"a":');
   });
+
   await expect(
     createFetch({ timeout: 100, retryOn: () => () => false })(u),
   ).rejects.toThrow(TimeoutError);
 });
 
 test('abort while body stalls', { timeout: 1500 }, async () => {
-  const u = await serve((_: any, res: any) => {
+  const u = await serve((_, res) => {
     res.writeHead(200);
     res.write('{"a":');
   });
   const c = new AbortController();
   setTimeout(() => c.abort(new Error('bye')), 100);
+
   await expect(
     createFetch({ retryOn: () => () => false })(u, { signal: c.signal }),
   ).rejects.toThrow('bye');
 });
 
 test('connection lost in body', { timeout: 1500 }, async () => {
-  const u = await serve((_: any, res: any) => {
+  const u = await serve((_, res) => {
     res.writeHead(200, { 'content-length': 100 });
     res.write('{"a":');
     setTimeout(() => res.destroy(), 50);
   });
+
   await expect(
     createFetch({ retryOn: () => () => false })(u),
   ).rejects.toThrow();
@@ -1455,14 +1497,16 @@ test(
   async () => {
     const c = new AbortController();
     const f = createFetch({
-      fetch: (async (r: Request) => {
-        await delay(10000, { signal: r.signal });
-      }) as any,
+      fetch: async (r) => {
+        await delay(10000, { signal: (r as Request).signal });
+        return json({});
+      },
       retryOn: () =>
         createRetryOn({ max: 5, isRetriable: () => true, getDelay: () => 500 }),
     });
     setTimeout(() => c.abort(new Error('bye')), 20);
     const t = Date.now();
+
     await expect(f('http://x.test', { signal: c.signal })).rejects.toThrow(
       'bye',
     );
@@ -1479,6 +1523,7 @@ test('abort in custom retry delay', { timeout: 1500 }, async () => {
   });
   setTimeout(() => c.abort(new Error('bye')), 20);
   const t = Date.now();
+
   await expect(f('http://x.test', { signal: c.signal })).rejects.toThrow('bye');
   expect(Date.now() - t).toBeLessThan(300);
 });
@@ -1488,6 +1533,7 @@ test('client signal cancels retry delay', { timeout: 1500 }, async () => {
   const f = createFetch({ fetch: async () => json({}, 503), signal: c.signal });
   setTimeout(() => c.abort(new Error('bye')), 20);
   const t = Date.now();
+
   await expect(f('http://x.test')).rejects.toThrow('bye');
   expect(Date.now() - t).toBeLessThan(300);
 });
@@ -1499,16 +1545,17 @@ test.each(['request', 'client'])(
       method: 'POST',
       body: new Blob(['x']).stream(),
       duplex: 'half',
-    } as any;
+    };
     const f = createFetch({
-      fetch: (async (r: Request) => {
-        await r.text();
+      fetch: async (r) => {
+        await (r as Request).text();
         return json({}, 503);
-      }) as any,
+      },
       retryOn: () =>
         createRetryOn({ max: 3, isRetriable: () => true, getDelay: () => 0 }),
       ...(where === 'client' ? init : {}),
     });
+
     await expect(
       f('http://x.test', where === 'request' ? init : {}),
     ).rejects.toThrow(HttpError);
@@ -1520,6 +1567,7 @@ test('timeout() parent abort', { timeout: 1500 }, async () => {
   const t = timeout(500, { signal: c.signal });
   const p = t.start();
   c.abort(new Error('bye'));
+
   await expect(p).rejects.toThrow('bye');
 });
 
@@ -1532,12 +1580,14 @@ test(
     t.clear();
     const p = t.start();
     c.abort(new Error('bye'));
+
     await expect(p).rejects.toThrow('bye');
   },
 );
 
 test('timeout(Infinity)', async () => {
   const t = timeout(Infinity);
+
   await expect(
     Promise.race([t.start(), delay(50).then(() => 'ok')]).finally(t.clear),
   ).resolves.toBe('ok');
@@ -1545,6 +1595,7 @@ test('timeout(Infinity)', async () => {
 
 test('delay(2**31)', async () => {
   const c = new AbortController();
+
   await expect(
     Promise.race([
       delay(2 ** 31, { signal: c.signal }),
@@ -1556,6 +1607,7 @@ test('delay(2**31)', async () => {
 test('delay non-Error reason', async () => {
   const c = new AbortController();
   c.abort('why');
+
   await expect(delay(10, { signal: c.signal })).rejects.toBe('why');
 });
 
@@ -1565,6 +1617,7 @@ test('interceptor removed while running', async () => {
   const second = vi.fn();
   f.intercept({ request: second });
   await f('http://x.test');
+
   expect(second).toHaveBeenCalledOnce();
 });
 
@@ -1574,7 +1627,7 @@ test.each([0, 5000])(
   async (ms) => {
     setFlagsFromString('--expose-gc');
     const gc = runInNewContext('gc');
-    const url = await serve((_: any, res: any) => {
+    const url = await serve((_, res) => {
       res.writeHead(200);
       res.write('x');
     });
@@ -1583,28 +1636,32 @@ test.each([0, 5000])(
     const reader = (await fetch(url, { signal: c.signal })).body!.getReader();
     await reader.read();
     const pending = reader.read();
+
     for (let i = 0; i < 5; i++) {
       await delay(20);
       gc();
     }
     c.abort(new Error('bye'));
+
     await expect(pending).rejects.toThrow('bye');
   },
 );
 
 test('lost connection on an error response gives HttpError', async () => {
-  const url = await serve((_: any, res: any) => {
+  const url = await serve((_, res) => {
     res.writeHead(500, { 'content-length': 100 });
     res.write('{');
     setTimeout(() => res.destroy(), 20);
   });
   const error = await createFetch()(url).catch((e) => e);
+
   expect(error).toBeInstanceOf(HttpError);
   expect(error.response.jsonData).toBe(undefined);
 });
 
 test('a transform that throws on a success response rejects', async () => {
   const f = createFetch({ fetch: async () => json({}) });
+
   await expect(
     f('http://x.test', {
       transform: () => {
@@ -1616,6 +1673,7 @@ test('a transform that throws on a success response rejects', async () => {
 
 test('a body that is not JSON gives no jsonData', async () => {
   const f = createFetch({ fetch: async () => new Response('<html>') });
+
   expect((await f('http://x.test')).jsonData).toBe(undefined);
 });
 
@@ -1633,6 +1691,7 @@ describe('schema when the response is not JSON', () => {
     const error = await f('http://x.test', { schema, transform }).catch(
       (e) => e,
     );
+
     expect(error).toBeInstanceOf(ValidationError);
     expect(error.issues).toEqual([{ message: 'The response is not JSON' }]);
     expect(error.data).toBe(body);
@@ -1645,11 +1704,12 @@ describe('schema when the response is not JSON', () => {
     ['GET', 304],
     ['HEAD', 200],
   ])('skips an empty body, %s %s', async (method, status) => {
-    const url = await serve((_: any, res: any) => {
+    const url = await serve((_, res) => {
       res.writeHead(status, { 'content-type': 'text/html' });
       res.end();
     });
     const response = await createFetch()(url, { method, schema });
+
     expect(response.status).toBe(status);
     expect(response.jsonData).toBe(undefined);
   });
@@ -1664,6 +1724,7 @@ describe('schema when the response is not JSON', () => {
       retryOn: () =>
         createRetryOn({ max: 3, isRetriable: () => true, getDelay: () => 0 }),
     });
+
     await expect(f('http://x.test', { method, schema })).rejects.toThrow(
       ValidationError,
     );
@@ -1674,12 +1735,14 @@ describe('schema when the response is not JSON', () => {
     const f = createFetch({
       fetch: async () => new Response('<html>', { status: 404 }),
     });
+
     await expect(f('http://x.test', { schema })).rejects.toThrow(HttpError);
   });
 
   test('is ignored with `json: false`', async () => {
     const f = createFetch({ fetch: async () => new Response('<html>') });
     const response = await f('http://x.test', { schema, json: false });
+
     await expect(response.text()).resolves.toBe('<html>');
   });
 });
@@ -1689,6 +1752,7 @@ test('signal: null on a request ignores the client signal', async () => {
     fetch: async () => json({}),
     signal: AbortSignal.abort(),
   });
+
   await expect(f('http://x.test')).rejects.toThrow();
   await expect(f('http://x.test', { signal: null })).resolves.toBeDefined();
 });
@@ -1717,19 +1781,20 @@ test('abort of a request in flight works after GC', async () => {
   }
 
   controller.abort(new Error('bye'));
+
   await expect(pending).rejects.toThrow('bye');
   expect(onAbort).toHaveBeenCalledOnce();
 });
 
-test.each([
+test.each<[string, (res: ServerResponse) => void]>([
   ['stalls', () => {}],
-  ['loses connection', (res: any) => setTimeout(() => res.destroy(), 20)],
+  ['loses connection', (res) => setTimeout(() => res.destroy(), 20)],
 ])(
   'an answered POST is not sent again when its body %s',
   { timeout: 3000 },
   async (_name, onBody) => {
     const onRequest = vi.fn();
-    const url = await serve((_: any, res: any) => {
+    const url = await serve((_, res) => {
       onRequest();
       res.writeHead(201, { 'content-length': 100 });
       res.write('{"a":');
@@ -1754,7 +1819,7 @@ test.each([
   { timeout: 3000 },
   async (status, count) => {
     const onRequest = vi.fn();
-    const url = await serve((_: any, res: any) => {
+    const url = await serve((_, res) => {
       onRequest();
       res.writeHead(status);
       res.write('{"a":');
@@ -1774,6 +1839,7 @@ test.each([
     const error = await fetch(url, { method: 'POST', body: '{}' }).catch(
       (e) => e,
     );
+
     expect(error).toBeInstanceOf(HttpError);
     expect(error.response.status).toBe(status);
     expect(onRequest).toHaveBeenCalledTimes(count);
@@ -1783,12 +1849,13 @@ test.each([
 test('transform.response keeps its `this`', async () => {
   class Transform {
     key = 'x';
-    response(data: any) {
+    response(data: unknown) {
       return { [this.key]: data };
     }
   }
   const fetch = createFetch({ fetch: async () => json(1) });
   const response = await fetch('http://x.test', { transform: new Transform() });
+
   expect(response.jsonData).toEqual({ x: 1 });
 });
 
@@ -1801,7 +1868,7 @@ test.each([
   { timeout: 3000 },
   async (method, clientMethod) => {
     const onRequest = vi.fn();
-    const url = await serve((_: any, res: any) => {
+    const url = await serve((_, res) => {
       onRequest();
       res.writeHead(200);
       if (onRequest.mock.calls.length === 1) {
@@ -1828,17 +1895,19 @@ test.each([
 
 test('undefined in request options keeps the client defaults', async () => {
   let request!: Request;
-  const onRequest = async (input: any) => {
-    request = input;
+  const onRequest = async (input: RequestInfo | URL) => {
+    request = input as Request;
     return json(1);
   };
 
   const fetch = createFetch({ fetch: onRequest });
   await fetch('http://x.test', { credentials: undefined });
+
   expect(request.credentials).toBe('include');
 
   const post = createFetch({ fetch: onRequest, method: 'POST', body: '{}' });
   await post('http://x.test', { method: undefined, body: undefined });
+
   expect(request.method).toBe('POST');
   expect(request.headers.get('content-type')).toBe('application/json');
   expect(await request.text()).toBe('{}');
@@ -1846,13 +1915,14 @@ test('undefined in request options keeps the client defaults', async () => {
 
 test('a default string body is sent as JSON', async () => {
   let request!: Request;
-  const onRequest = async (input: any) => {
-    request = input;
+  const onRequest = async (input: RequestInfo | URL) => {
+    request = input as Request;
     return json(1);
   };
 
   const post = createFetch({ fetch: onRequest, method: 'POST', body: '{}' });
   await post('http://x.test');
+
   expect(request.headers.get('content-type')).toBe('application/json');
 
   const postText = createFetch({
@@ -1862,14 +1932,15 @@ test('a default string body is sent as JSON', async () => {
     headers: { 'Content-Type': 'text/plain' },
   });
   await postText('http://x.test');
+
   expect(request.headers.get('content-type')).toBe('text/plain');
 });
 
 test('null in request options removes the client default', async () => {
   let request!: Request;
   const fetch = createFetch({
-    fetch: async (input: any) => {
-      request = input;
+    fetch: async (input) => {
+      request = input as Request;
       return json(1);
     },
     method: 'POST',
@@ -1877,6 +1948,7 @@ test('null in request options removes the client default', async () => {
   });
 
   await fetch('http://x.test', { method: 'GET', body: null });
+
   expect(request.method).toBe('GET');
   expect(request.body).toBe(null);
 });
@@ -1884,14 +1956,15 @@ test('null in request options removes the client default', async () => {
 test('undefined in client options keeps defaults', async () => {
   let request!: Request;
   const fetch = createFetch({
-    fetch: async (input: any) => {
-      request = input;
+    fetch: async (input) => {
+      request = input as Request;
       return json(1);
     },
     credentials: undefined,
   });
 
   await fetch('http://x.test');
+
   expect(request.credentials).toBe('include');
 });
 
@@ -1902,6 +1975,7 @@ test('createFetch resolves globalThis.fetch lazily at request time', async () =>
   vi.stubGlobal('fetch', mockFetch);
   try {
     const response = await fetch('http://x.test');
+
     expect(response.jsonData).toEqual({ ok: true });
     expect(mockFetch).toHaveBeenCalledOnce();
   } finally {
@@ -1917,6 +1991,7 @@ test('default getRequestId falls back when crypto.randomUUID is unavailable', as
 
   try {
     const request = await cap({}, {});
+
     expect(request.headers.get('x-request-id')).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
     );
@@ -2010,6 +2085,7 @@ test('custom retryOn factory receives the request signal', async () => {
     });
 
     controller.abort(new Error('cancelled'));
+
     await expect(pending).rejects.toThrow('cancelled');
     expect(vi.getTimerCount()).toBe(0);
   } finally {
@@ -2019,20 +2095,30 @@ test('custom retryOn factory receives the request signal', async () => {
 
 test('RequestOptions accepts a transforming schema', async () => {
   const schema = type('string.numeric.parse');
-  const options: RequestOptions<any, any, string, string, typeof schema> = {
+  const options: RequestOptions<
+    unknown,
+    unknown,
+    string,
+    string,
+    typeof schema
+  > = {
     schema,
   };
   const fetch = createFetch({ fetch: async () => json('42') });
 
   const response = await fetch('http://x.test', options);
+
   expect(response.jsonData).toBe(42);
+
   expectTypeOf(response.jsonData).toEqualTypeOf<number | undefined>();
 });
 
 test('retry() preserves parameter types', async () => {
   const fn = retry(async (value: string, count: number) => `${value}:${count}`);
+
   expectTypeOf(fn).toEqualTypeOf<
     (value: string, count: number) => Promise<string>
   >();
+
   await expect(fn('ok', 2)).resolves.toBe('ok:2');
 });

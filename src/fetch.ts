@@ -20,13 +20,17 @@ type Transform<TData, TResult> = (
  * Options
  */
 export interface RequestOptions<
-  TRequestData = any,
+  TRequestData = unknown,
   // Not used, but removing it would break explicit type arguments.
   // oxlint-disable-next-line no-unused-vars
   TTransformedRequestData = TRequestData,
+  // `transform` can take any type when no type arguments are given.
+  // oxlint-disable-next-line typescript/no-explicit-any
   TResponseData = any,
   TTransformedResponseData = TResponseData,
-  TSchema extends StandardSchemaV1<TTransformedResponseData, any> = any,
+  // `any` as default gives `jsonData` the type `any`, not `unknown`.
+  // oxlint-disable-next-line typescript/no-explicit-any
+  TSchema extends StandardSchemaV1<TTransformedResponseData, unknown> = any,
 > extends RequestInit {
   fetch?: FetchImpl;
 
@@ -184,10 +188,10 @@ export function createFetch({
 
   function fetchJson<
     TResponseData,
-    TRequestData = any,
+    TRequestData = unknown,
     TTransformedResponseData = TResponseData,
     TTransformedRequestData = TRequestData,
-    TSchema extends StandardSchemaV1<TTransformedResponseData, any> =
+    TSchema extends StandardSchemaV1<TTransformedResponseData, unknown> =
       StandardSchemaV1<TTransformedResponseData>,
   >(
     url: string,
@@ -205,10 +209,10 @@ export function createFetch({
   // compile.
   function fetchJson<
     TResponseData,
-    TRequestData = any,
+    TRequestData = unknown,
     TTransformedResponseData = SnakeToCamelCase<TResponseData>,
     TTransformedRequestData = TRequestData,
-    TSchema extends StandardSchemaV1<TTransformedResponseData, any> =
+    TSchema extends StandardSchemaV1<TTransformedResponseData, unknown> =
       StandardSchemaV1<TTransformedResponseData>,
   >(
     url: string,
@@ -221,9 +225,9 @@ export function createFetch({
     >,
   ): Promise<HttpResponse<StandardSchemaV1.InferOutput<TSchema>>>;
 
-  async function fetchJson<TSchema extends StandardSchemaV1<any, any>>(
+  async function fetchJson<TSchema extends StandardSchemaV1>(
     url: string,
-    options: RequestOptions<any, any, any, any, TSchema> = {},
+    options: RequestOptions<unknown, unknown, unknown, unknown, TSchema> = {},
   ) {
     type TResponse = HttpResponse<StandardSchemaV1.InferOutput<TSchema>>;
     interface Result {
@@ -351,7 +355,7 @@ export function createFetch({
         isAnswered = !isSafeMethod;
       }
 
-      const toJsonData = async (json: any) => {
+      const toJsonData = async (json: unknown) => {
         if (json === undefined) {
           // E.g. an HTML page from a proxy. An empty body is fine (204, `HEAD`).
           if (text && options.schema && isSuccess(response)) {
@@ -446,7 +450,7 @@ function isStream(body: unknown) {
 /**
  * Parse JSON, or return `undefined` if the text is not JSON.
  */
-function parseJson(text: string | undefined) {
+function parseJson(text: string | undefined): unknown {
   if (text === undefined) {
     return undefined;
   }
@@ -458,6 +462,8 @@ function parseJson(text: string | undefined) {
   }
 }
 
+// `any`, so `error.response.jsonData` can be read without a type argument.
+// oxlint-disable-next-line typescript/no-explicit-any
 export class HttpError<TData = any> extends Error {
   response: HttpResponse<TData>;
 
@@ -476,6 +482,8 @@ export class TimeoutError extends Error {
   }
 }
 
+// `any`, so `error.data` can be read without a type argument.
+// oxlint-disable-next-line typescript/no-explicit-any
 export class ValidationError<TData = any> extends Error {
   issues: readonly StandardSchemaV1.Issue[];
   data: TData;
@@ -703,7 +711,9 @@ export function delay(
 /**
  * Retry the given function until `shouldRetry` returns false.
  */
-export function retry<T, TArgs extends any[] = any[]>(
+// `any[]` as default, so `retry<T>(fn)` takes an `fn` with parameters.
+// oxlint-disable-next-line typescript/no-explicit-any
+export function retry<T, TArgs extends unknown[] = any[]>(
   fn: (...args: TArgs) => Promise<T>,
   shouldRetry: (error: Error) => Promise<boolean> | boolean = () => true,
 ) {
@@ -711,8 +721,8 @@ export function retry<T, TArgs extends any[] = any[]>(
     while (true) {
       try {
         return await fn(...args);
-      } catch (error: any) {
-        if (!(await shouldRetry(error))) {
+      } catch (error) {
+        if (!(await shouldRetry(error as Error))) {
           throw error;
         }
       }

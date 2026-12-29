@@ -5,7 +5,7 @@ export function snakeToCamelCase<T>(value: T): SnakeToCamelCase<T> {
   return transformKeys(value, (x) => {
     const camelized = x.replace(/[-_\s]+(.)?/g, (_, c = '') => c.toUpperCase());
     return camelized.charAt(0).toLowerCase() + camelized.slice(1);
-  });
+  }) as SnakeToCamelCase<T>;
 }
 
 /**
@@ -17,14 +17,14 @@ export function camelToSnakeCase<T>(value: T): CamelToSnakeCase<T> {
       .split(/(?=\p{Lu})/u)
       .join('_')
       .toLowerCase(),
-  );
+  ) as CamelToSnakeCase<T>;
 }
 
 /**
  * Transform the keys of arrays and objects. Other values, like
  * `Date` and `Map`, are returned as is.
  */
-function transformKeys<T>(value: T, fn: (value: string) => string): any {
+function transformKeys(value: unknown, fn: (value: string) => string): unknown {
   if (Array.isArray(value)) {
     return value.map((x) => transformKeys(x, fn));
   }
@@ -52,11 +52,11 @@ type Unchanged =
   | undefined
   | Date
   | RegExp
-  | Map<any, any>
-  | Set<any>
+  | Map<unknown, unknown>
+  | Set<unknown>
   | Blob
   | URL
-  | ((...args: any[]) => any);
+  | ((...args: never[]) => unknown);
 
 type _SnakeToPascalCase<S extends string> = S extends `${infer T}_${infer U}`
   ? `${_SnakeToPascalCase<T>}${_SnakeToPascalCase<U>}`
@@ -76,9 +76,9 @@ type _SnakeToCamelCase<S> = S extends string
 
 export type SnakeToCamelCase<T> = T extends Unchanged
   ? T
-  : T extends readonly any[]
+  : T extends readonly unknown[]
     ? { [K in keyof T]: SnakeToCamelCase<T[K]> }
-    : T extends Record<string, any>
+    : T extends object
       ? { [K in keyof T as _SnakeToCamelCase<K>]: SnakeToCamelCase<T[K]> }
       : T;
 
@@ -104,8 +104,8 @@ type _CamelToSnakeCase<S> = S extends string
 
 export type CamelToSnakeCase<T> = T extends Unchanged
   ? T
-  : T extends readonly any[]
+  : T extends readonly unknown[]
     ? { [K in keyof T]: CamelToSnakeCase<T[K]> }
-    : T extends Record<string, any>
+    : T extends object
       ? { [K in keyof T as _CamelToSnakeCase<K>]: CamelToSnakeCase<T[K]> }
       : T;
